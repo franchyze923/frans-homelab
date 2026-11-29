@@ -1,0 +1,171 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: node-fencer
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: node-fencer
+  namespace: node-fencer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: node-fencer
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: node-fencer
+subjects:
+  - kind: ServiceAccount
+    name: node-fencer
+    namespace: node-fencer
+roleRef:
+  kind: ClusterRole
+  name: node-fencer
+  apiGroup: rbac.authorization.k8s.io
+---
+# Automates the "non-graceful node shutdown" procedure.
+#
+# When a node dies without draining (host power loss, hard-off), its pods sit
+# in Terminating forever and their RWO Ceph volumes stay attached to it, so
+# the replacement pods hang in ContainerCreating with a Multi-Attach error
+# until a human adds the out-of-service taint. This script does that:
+#
+#   FENCE   a node when ALL of:
+#             - Ready has been != True for GRACE_SECONDS
+#             - the host is dead on the wire: kubelet (10250) and ssh (22)
+#               both time out. "Connection refused" counts as ALIVE -- that
+#               is a crashed kubelet on a running host, whose containers
+#               still have their volumes mounted, so it must NOT be fenced.
+#             - a majority of nodes are still Ready (if most of the cluster
+#               looks dead, the problem is the network, not the nodes)
+#   UNFENCE a node as soon as it is Ready again (removes the taint so pods
+#           can schedule back onto it).
+#
+# Set DRY_RUN=1 to log decisions without tainting.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: node-fencer-script
+  namespace: node-fencer
+data:
+  fence.sh: |
+    set -uo pipefail
+    GRACE=${GRACE_SECONDS:-300}
+    DRY_RUN=${DRY_RUN:-0}
+    TAINT=node.kubernetes.io/out-of-service
+    now=$(date +%s)
+
+    run() {
+      if [ "$DRY_RUN" = "1" ]; then echo "    DRY_RUN: $*"; else "$@"; fi
+    }
+
+    # 0 = host answers (open or refused) on any port, 1 = dead on the wire.
+    host_alive() {
+      local ip=$1 round port out
+      for round in 1 2; do
+        for port in 10250 22; do
+          if out=$(timeout 3 bash -c "exec 3<>/dev/tcp/$ip/$port" 2>&1); then
+            return 0
+          fi
+          if echo "$out" | grep -qi "refused"; then return 0; fi
+        done
+        sleep 2
+      done
+      return 1
+    }
+
+    nodes=$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}|{.status.conditions[?(@.type=="Ready")].status}|{.status.conditions[?(@.type=="Ready")].lastTransitionTime}|{.status.addresses[?(@.type=="InternalIP")].address}|{.spec.taints[?(@.key=="node.kubernetes.io/out-of-service")].key}{"\n"}{end}') || {
+      echo "cannot list nodes, doing nothing"; exit 1; }
+
+    total=$(echo "$nodes" | grep -c '|')
+    ready=$(echo "$nodes" | grep -c '|True|')
+    echo "[$(date -u +%H:%M:%S)] node-fencer: $ready/$total nodes Ready"
+
+    echo "$nodes" | while IFS='|' read -r name status since ip fenced; do
+      [ -z "$name" ] && continue
+
+      if [ "$status" = "True" ]; then
+        if [ -n "$fenced" ]; then
+          echo "  [$name] Ready again -> removing out-of-service taint"
+          run kubectl taint node "$name" "$TAINT-"
+        fi
+        continue
+      fi
+
+      if [ -n "$fenced" ]; then echo "  [$name] down, already fenced"; continue; fi
+
+      down_for=$(( now - $(date -d "$since" +%s) ))
+      if [ "$down_for" -lt "$GRACE" ]; then
+        echo "  [$name] NotReady for ${down_for}s (< ${GRACE}s grace), waiting"
+        continue
+      fi
+      if [ $(( ready * 2 )) -le "$total" ]; then
+        echo "  [$name] NotReady for ${down_for}s but no Ready majority ($ready/$total) -> NOT fencing"
+        continue
+      fi
+      if [ -z "$ip" ]; then echo "  [$name] no InternalIP, cannot probe -> NOT fencing"; continue; fi
+      if host_alive "$ip"; then
+        echo "  [$name] NotReady for ${down_for}s but $ip still answers -> NOT fencing (kubelet problem, host is up)"
+        continue
+      fi
+
+      echo "  [$name] NotReady for ${down_for}s and $ip is dead -> FENCING"
+      run kubectl taint node "$name" "$TAINT=nodeshutdown:NoExecute" --overwrite
+    done
+    echo "done"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: node-fencer
+  namespace: node-fencer
+spec:
+  schedule: "* * * * *"
+  # Replace, not Forbid: if the node running a check dies mid-run, that pod
+  # hangs -- the next minute's run must not be blocked by it.
+  concurrencyPolicy: Replace
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 50
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 3600
+      template:
+        spec:
+          serviceAccountName: node-fencer
+          restartPolicy: Never
+          priorityClassName: system-cluster-critical
+          containers:
+            - name: fencer
+              image: bitnami/kubectl:latest
+              # Must keep working with no internet / Docker Hub rate limit.
+              imagePullPolicy: IfNotPresent
+              env:
+                - name: GRACE_SECONDS
+                  value: "300"
+                - name: DRY_RUN
+                  value: "0"
+              command: ["/bin/bash", "/scripts/fence.sh"]
+              resources:
+                requests:
+                  memory: "64Mi"
+                  cpu: "50m"
+                limits:
+                  memory: "128Mi"
+                  cpu: "200m"
+              volumeMounts:
+                - name: script
+                  mountPath: /scripts
+          volumes:
+            - name: script
+              configMap:
+                name: node-fencer-script

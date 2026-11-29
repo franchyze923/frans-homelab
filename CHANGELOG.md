@@ -4,6 +4,26 @@ All notable changes to the homelab are recorded here — both **cluster**
 (provisioning, nodes, storage) and **GitOps** (apps). Newest first. Going
 forward, every change gets an entry here.
 
+## 2026-11-29
+
+### New: node-fencer -- automatic recovery from a dead node
+The Ryzen Proxmox host (.9) went hard-off again (~18:37 UTC), taking
+`ubuntu-26-desktop-node` and `k8s-cp-old-ryzen-node` with it. Same failure
+as 2026-08-28 and 2026-10-01: pods on the dead node sat in Terminating, their
+RWO Ceph volumes stayed attached, and the replacements (immich-server,
+geoserver, postgis, open-webui, sonarr) hung in ContainerCreating with
+Multi-Attach errors until the `node.kubernetes.io/out-of-service` taint was
+added by hand. `gitops/workloads/node-fencer/` now does that automatically: a
+every-minute CronJob taints a node once it has been NotReady for 5 minutes
+AND its kubelet (10250) and ssh (22) ports both time out (a "connection
+refused" means the host is up with a broken kubelet, which is NOT fenced)
+AND a majority of nodes are still Ready. It removes the taint when the node
+reports Ready again. Expected hands-off recovery: ~6-7 min after a node
+dies, plus fsck time for big volumes (immich's 300 Gi took ~2 min).
+`DRY_RUN=1` on the CronJob logs decisions without tainting. Not covered:
+a node that is alive but network-isolated is fenced without a Ceph-side
+blocklist (would need CSI-Addons NetworkFence, currently disabled).
+
 ## 2026-11-26
 
 ### New app: forgejo (`forgejo.franpolignano.com`) -- trial
