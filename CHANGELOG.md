@@ -89,11 +89,24 @@ were never affected. Fix was the upgrade:
   `boinc-arm` can reschedule there; the `arch=arm64` taint still keeps general
   workloads off.
 
+- **Ryzen host: old TrueNAS boot SSD reused as VM storage (2026-11-30):**
+  host shut down ~8 min to fit the 256 GB Inland SSD (s/n `21120225603051`;
+  SMART passed, 79% life, 36.5k h). Wiped (ZFS labels, GPT, discard) -- this
+  ends the TrueNAS rollback path -- and added as LVM-thin storage `ssd-inland`.
+  `ubuntu-26-desktop-node`'s disk live-moved onto it and grown 100 G -> 160 G
+  (root fs 74% -> 46%), which cleared Ceph's `MON_DISK_LOW` on mon `h`;
+  `local-lvm` 81% -> 9%. Ceph `noout` set for the shutdown and cleared after.
+  Host has no BMC: CPU package ~50 W by RAPL, whole box estimated 80-95 W.
+
+- **Ceph `TOO_MANY_PGS` silenced (2026-11-30):** `ceph config set global
+  mon_max_pg_per_osd 300` (was 250; ~254 PGs per OSD with 3 OSDs, mostly the
+  15 RGW pools). Cluster is `HEALTH_OK`.
+
 **Follow-ups** (M1 VM `.168` DHCP reservation added on the router 2026-11-30; TrueNAS UI cleanup of `VM_Pool`, the old VM and the ARC script done)**:** kube-vip runs on only two masters
-now (pve + Ryzen); "too many PGs per OSD" warning is back with 3 OSDs. Found and not fixed: `gitea-data-backup` pod
+now (pve + Ryzen). Found and not fixed: `gitea-data-backup` pod
 wedged in ContainerCreating since mid-October (last success 2026-10-16),
-`overseerr-config-backup` has never succeeded, and mon `h` warns low disk
-(`ubuntu-26-desktop-node` root 70% full).
+`overseerr-config-backup` has never succeeded, and mon `h` warned low disk
+(`ubuntu-26-desktop-node` root 70% full; fixed 2026-11-30, see below).
 
 ### New: node-fencer -- automatic recovery from a dead node
 The Ryzen Proxmox host (.9) went hard-off again (~18:37 UTC), taking

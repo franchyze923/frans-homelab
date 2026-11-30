@@ -96,6 +96,10 @@ Secondary standalone Proxmox host — Ryzen worker VM + XFCE desktop. Fastest pe
 - **CPU:** Ryzen 5 3600 — 6c / 12t @ ≤4.2 GHz (Zen2)
 - **RAM:** 40 GB DDR4-2133 — 16+8+16 GB, 39 GiB usable (4 slots, max 128 GB)
 - **OS:** Proxmox VE 9.1.7 / Debian 13 (kernel 6.17.13)
+- **Storage (added 2026-11-30):** 256 GB "SATA SSD" (Inland, s/n
+  `21120225603051` — the old TrueNAS boot disk, wiped; 79% life, ~36.5k h) as
+  LVM-thin storage **`ssd-inland`** (225 G) — holds `ubuntu-26-desktop-node`'s
+  disk, grown 100 G -> 160 G. `local-lvm` dropped from 81% to 9% used.
 - **Storage:** 250 GB Samsung 850 EVO SATA SSD (s/n `S2R5NX0H437857T`,
   ~26k h / ~26 TB written, healthy — `local-lvm`, hosts master-2's 50 G disk)
   + 4 TB Toshiba HDWE140 **internal** SATA HDD (VG `fran-4-tb-external` — the
@@ -131,9 +135,10 @@ existing reservation still hands out `.240`. Config restored from the old box
 - **Retired hardware:** the second R720 (2× E5-2640, ~110 GiB DDR3) is powered
   off — it drew ~119 W. Its two 256 GB SSDs (old `boot-pool`, s/n
   `21120225603051`, and `VM_Pool`, s/n `22082325601847`) are pulled and
-  unused; **never put the old boot SSD on the HBA while VM 240 runs** (two
-  pools named `boot-pool`). Its controller is now in `pve`, so the old box
-  cannot boot its pool as-is any more.
+  repurposed/spare: the old boot SSD was wiped and moved to the Ryzen host as
+  `ssd-inland` (2026-11-30), so **there is no rollback to the old server any
+  more**; the `VM_Pool` SSD is a loose spare. The old box's controller is in
+  `pve`.
 
 #### `M1 Mac Mini` — Apple M1 · `.96`
 <details><summary>M1 Mac Mini Photo</summary>
@@ -269,6 +274,10 @@ arm64). 3 OSDs on 3 physical hosts since 2026-11-30: `osd.4` 150 G (`pve`
 870 EVO, master), `osd.1` 477 G (`k8s-cp-old-ryzen-node`), `osd.2` 150 G
 (`mac-m1-worker`, virtual disk). History: the third OSD was `osd.0` on the
 TrueNAS box (135 G zvol) until that server was retired.
+`mon_max_pg_per_osd` is raised 250 -> 300 (2026-11-30): with 3 OSDs each
+carries ~254 PGs, two-thirds of them from the two near-empty RGW object
+stores (`my-store`, `practice-store`); deleting `practice-store` would bring it
+back under the default.
 `size=2` + one-OSD-per-node ⇒ every PG's replicas land on two different
 drives — **any single drive can die without data loss** (one OSD per physical host, so a whole-host loss is survivable too). ~185 GiB usable. All three OSDs
 bench healthy when idle (65–175 MiB/s 4M writes, ~4.2–7.6 k IOPS 4K). MONs `j`/`h`/`i` (pve / Ryzen desktop / M1, 2026-11-30) pinned
