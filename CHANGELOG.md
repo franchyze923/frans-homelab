@@ -6,6 +6,95 @@ forward, every change gets an entry here.
 
 ## 2026-11-29
 
+### Rook v1.14.0 -> v1.15.9, Ceph Reef 18.2.4 -> Squid 19.2.3 (+ OSD on the M1)
+Goal: retire the TrueNAS R720 (119 W average via IPMI; `pve` draws 163 W) by
+moving `k8s-cp-truenas-node`'s roles to the M1 Mac mini. Blocker found on the
+way: **`ceph-osd` segfaults on arm64 in Reef 18.2.4 and 18.2.7** (even
+`ceph-osd --version` exits 139 on `mac-m1-worker`); 18.2.2, 19.2.3 and 20.2.0
+run, and a full bluestore mkfs + fsck passes on 19.2.3. `ceph-mon`/`ceph-mgr`
+were never affected. Fix was the upgrade:
+- **Rook:** applied v1.15.9 `common.yaml` + `crds.yaml` (CRDs server-side),
+  then `set image` on the operator. Mons/mgrs/OSDs/RGWs rolled in ~9 min; CSI
+  went to cephcsi v3.12.3. No holder pods, COSI or `spec.hosting` in use, so
+  none of the 1.15 breaking changes applied.
+- **Ceph:** patched `cephVersion.image` to `quay.io/ceph/ceph:v19.2.3`; rolled
+  in ~12 min. Rook did **not** finalize the release flag on its own -- ran
+  `ceph osd require-osd-release squid` by hand. Toolbox image bumped too.
+- **M1:** VM raised to 4 vCPU / 7.2 GiB, root grown 31 G -> 147 G (test image
+  pulls had tripped DiskPressure and evicted the prepare pods), blank 150 G
+  `vdb` became **`osd.2`**. Failed pre-upgrade attempts left a never-up
+  `osd.2` entry; purged it and zeroed the head of `vdb` before the retry.
+- `cluster/ansible/rook-ceph.yml` updated to the new versions.
+
+- **M1 joined as control plane 4/4:** `kubeadm reset` on the node (Node object
+  kept, so labels/taints/`osd.2` survived; Ceph `noout` set for the ~2 min),
+  then `kubeadm join --control-plane` via the VIP. etcd now has 4 members
+  (arm64 + amd64 mixed, all healthy). Pre-join etcd snapshot left at
+  `/var/lib/etcd/pre-m1-join-20261129.db` on `k8s-cluster-prod-master`.
+  Deliberately **no kube-vip static pod** on the M1 (its NIC is a macOS
+  bridge; an ARP-announced VIP landing there is untested). kubeadm added the
+  `control-plane:NoSchedule` taint, so `boinc-arm` (tolerates only `arch`)
+  keeps running but will not reschedule there until the taint is removed or
+  tolerated.
+
+- **Mon moved to the M1 (2026-11-30):** labelled `mac-m1-worker`
+  `ceph-mon=true`, unlabelled the truenas node, scaled `rook-ceph-mon-g` to 0
+  and let Rook fail over after its 10-min timeout. **First attempt failed:**
+  the new `mon-i` pod hit `didn't satisfy existing pods anti-affinity rules`
+  against Rook's still-terminating `mon-i-canary` on the same node, and the
+  scheduler never retried it after the canary was gone; Rook rolled back after
+  5 min and waited another 10. On the second attempt, deleting the Pending
+  `mon-i` pod once the canary had disappeared made it schedule in seconds.
+  Mons are now `c` (pve) / `h` (Ryzen desktop) / `i` (M1). Cluster ran on 2/3
+  mons for ~55 min in total.
+- **`osd.0` drain started** (`ceph osd out 0`) once 3 mons were back.
+
+- **`osd.0` purged, `k8s-cp-truenas-node` removed (2026-11-30):** drain
+  finished clean (`safe-to-destroy` passed). With the Rook operator scaled to
+  0 (so `useAllDevices` could not resurrect it): scaled `rook-ceph-osd-0` to
+  0, `ceph osd purge 0`, `ceph osd crush rm k8s-cp-truenas-node`, deleted the
+  deployment. Then cordon + drain, `kubeadm reset -f` on the VM (removed its
+  etcd member), kubelet disabled, `kubectl delete node`, operator back to 1.
+  etcd = 3 members (pve master / Ryzen / M1), mons `c`/`h`/`i`, 3 OSDs,
+  all PGs clean. Pre-removal etcd snapshot:
+  `/var/lib/etcd/pre-truenas-removal-20261130.db` on the pve master.
+
+- **TrueNAS VM shell created on `pve` (2026-11-30):** VM **240** `truenas`
+  -- q35 / OVMF, host CPU, 4 cores, 32 GiB fixed (balloon off, needed for
+  passthrough), 32 G boot disk on `local-lvm`, virtio NIC on `vmbr0`,
+  `TrueNAS-SCALE-25.10.7.iso` attached (sha256 verified; same version as the
+  saved config). Left stopped, not installed, `onboot` off, no `hostpci0` yet.
+  `pve` has no SAS/RAID controller of its own (boots from onboard SATA + NVMe),
+  IOMMU is on and PCI2/6/7 are free, so the R720's HBA can be passed through
+  whole. **`FranPool` is a 5-disk stripe (no redundancy)** -- verify second
+  copies before pulling drives.
+
+- **TrueNAS moved into `pve` as VM 240 (2026-11-30):** old R720 shut down;
+  its integrated SAS2308 HBA (IT mode) moved into `pve`'s empty controller
+  slot, the 5 pool drives into `pve`'s bays; HBA passed through
+  (`hostpci0: 0000:03:00.0,pcie=1,rombar=0`), config uploaded, back on `.240`
+  (VM NIC reuses the R720's MAC for the existing DHCP reservation). Gotchas:
+  console was unreadable until `vga: virtio`; the old `boot-pool` SSD had to
+  be pulled before first boot; `pve` was down twice (~45 min in total), during
+  which Rook failed mon `c` over to a new mon **`j`** on the same node (mons
+  now `h`/`i`/`j`). Ceph `noout` + cordon of `ubuntu-26-desktop-node` during
+  the outage, both reverted. node-fencer correctly did nothing (no Ready
+  majority). `pve` fans back to manual 20% afterwards (reset by the reboots).
+  Net power: `pve` 163 W -> 192 W, R720 -119 W = **~90 W saved**.
+  Still to clean up in the TrueNAS UI: stale `VM_Pool` entry, the old k8s VM
+  definition, and the 120 GiB `zfs_arc_max` init script.
+
+- **M1 control-plane taint removed (2026-11-30):** `kubectl taint node
+  mac-m1-worker node-role.kubernetes.io/control-plane:NoSchedule-` so
+  `boinc-arm` can reschedule there; the `arch=arm64` taint still keeps general
+  workloads off.
+
+**Follow-ups** (M1 VM `.168` DHCP reservation added on the router 2026-11-30; TrueNAS UI cleanup of `VM_Pool`, the old VM and the ARC script done)**:** kube-vip runs on only two masters
+now (pve + Ryzen); "too many PGs per OSD" warning is back with 3 OSDs. Found and not fixed: `gitea-data-backup` pod
+wedged in ContainerCreating since mid-October (last success 2026-10-16),
+`overseerr-config-backup` has never succeeded, and mon `h` warns low disk
+(`ubuntu-26-desktop-node` root 70% full).
+
 ### New: node-fencer -- automatic recovery from a dead node
 The Ryzen Proxmox host (.9) went hard-off again (~18:37 UTC), taking
 `ubuntu-26-desktop-node` and `k8s-cp-old-ryzen-node` with it. Same failure
@@ -148,6 +237,36 @@ ml-healer papers over; first model load is slower). TensorRT RTX only
 applies to Ampere+ GPUs, so not relevant to the Pascal P4.
 
 ## 2026-11-02
+
+### geoserver: 30-day silent outage found and repaired (PostGIS data lost)
+Health review found the `geoserver` namespace AND its ArgoCD Application had
+been recreated 2026-10-02 21:20 UTC (no commit, no changelog entry; the day
+after the Ryzen-host hard-off). The rebuild came up without its four
+out-of-band Secrets (`geoserver-admin`, `postgis-credentials`, `strava-api`,
+`cesium-ion`), so GeoServer/PostGIS sat in CreateContainerConfigError and
+the hourly `strava-sync` failed every hour for a month; ArgoCD showed
+Synced/Degraded and nothing alerted. Re-applied all four Secrets from
+`cluster/*.txt`. GeoServer's `restore-data` init had already restored its
+data dir from the NFS tarball, so workspace/layers/datastore came back
+intact. **PostGIS data is gone:** the new PVC was empty, and the nightly
+`postgis-gis.sql.gz` on NFS was overwritten with a 20-byte empty gzip
+during the repair -- deleting the 30-day-stuck `postgis-backup` job made the
+CronJob controller fire a catch-up run immediately, which started the
+moment the Secret existed and dumped a database that was still booting;
+`pg_dump | gzip > file` masks pg_dump's failure (no pipefail, no
+`.partial` rename like immich's fix), so the job reported success. No RBD
+trash/orphan image exists for the old PVC. Lesson: **suspend the CronJob
+(or finish the restore) BEFORE deleting a stuck backup Job.** Bootstrapped
+the empty DB by hand (sync-job tables, `strava_activities_globe`
+materialized view + unique index, empty `strava_tracks` in OGR GPX shape);
+all three layers answer WFS (0 features), globe page serves. Re-backfill
+from Strava is blocked: the API app (client_id 32172) is **Inactive** at
+Strava's end (`/athlete` -> 403 `Application Status Inactive`); refresh
+token itself still works and is persisted in `strava_auth`. Needs manual
+reactivation at strava.com/settings/api, then the documented backfill loop
+(`kubectl create job --from=cronjob/strava-sync`, ~100 activities per
+15-min window, ~1000 total). Follow-ups: harden `postgis-backup` with the
+`.partial` pattern; find what deleted the ArgoCD app on 2026-10-02.
 
 ### k9s 0.50.18 -> 0.51.0 on the admin host + `update-k9s.sh`
 k9s on the kubectl/argocd admin box was a hand-installed release RPM

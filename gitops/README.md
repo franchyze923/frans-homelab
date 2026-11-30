@@ -26,8 +26,8 @@ To deploy: edit/add manifests, commit, push. Argo syncs within a few minutes
 
 - **kubeadm** cluster, **HA control plane (2026-07-07)**: 3 masters on 3
   physical machines — `k8s-cluster-prod-master` (R720 VM),
-  `k8s-cp-old-ryzen-node` (Ryzen Proxmox VM, `.108`), `k8s-cp-truenas-node`
-  (TrueNAS VM, `.249`) — behind **kube-vip VIP `192.168.40.171`** (API
+  `k8s-cp-old-ryzen-node` (Ryzen Proxmox VM, `.108`), `mac-m1-worker`
+  (M1 Mac VM, `.168` — replaced `k8s-cp-truenas-node` on 2026-11-30) — behind **kube-vip VIP `192.168.40.171`** (API
   endpoint for kubelets, Cilium, kubeconfigs). Workers: 2× Rocky (R720) +
   1 GPU node (`ubuntu24-gpu-box`, Ubuntu, Tesla P4) + 1 arm64 node
   (`mac-m1-worker`, an M1 Mac VM) + 1 Ryzen node (`ubuntu-26-desktop-node`,

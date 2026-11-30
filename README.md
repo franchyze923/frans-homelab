@@ -40,14 +40,23 @@ README for now and gets its own directories as projects grow legs.
 
 ### Physical hosts
 
-Six bare-metal machines. The first five carry the cluster — Kubernetes nodes are **VMs on top of them** (see the next table). The sixth (`fran-lenovo-rocky-9`) is the standalone devbox and is **not part of the cluster**. Inventoried live over SSH, 2026-06-29; devbox added 2026-07-16; M1 Mac Mini added 2026-07-22 (physical specs not yet inventoried — see below).
+Five bare-metal machines in use (a second R720 that ran TrueNAS was **retired 2026-11-30** — TrueNAS is now a VM on the ProxMox R720). Three of them carry Kubernetes nodes as **VMs** (ProxMox R720, Old Desktop, M1 Mac Mini — see the next table); the Unraid NAS serves storage; `fran-lenovo-rocky-9` is the standalone devbox and is **not part of the cluster**. Inventoried live over SSH, 2026-06-29; devbox added 2026-07-16; M1 Mac Mini added 2026-07-22 (physical specs not yet inventoried — see below).
 
 #### `ProxMox Server` — Dell PowerEdge R720 · `.10`
 <details><summary>ProxMox Server Photo</summary>
 <img src="docs/images/proxmox-r720-primary.jpg" width="400" alt="ProxMox Server">
 </details>
 
-Primary Proxmox host — runs master-1, the Rocky workers, and ubuntu24-gpu-box (P4 GPU passed through)
+Primary Proxmox host — runs master-1, the Rocky workers, and ubuntu24-gpu-box (P4 GPU passed through), **and since 2026-11-30 the TrueNAS VM (VM 240)** with the storage controller passed through.
+
+- **Storage controller (added 2026-11-30):** integrated-slot Dell mini card
+  from the old TrueNAS R720 — LSI SAS2308, IT/HBA mode (`mpt3sas`, PCI
+  `03:00.0`, own IOMMU group), passed whole to VM 240 (`hostpci0`). The slot
+  was empty before (BIOS hides "Integrated RAID Controller" when no card is
+  fitted); the 8-bay 2.5" backplane was already cabled to the board. Bays now
+  hold the 5× 5 TB `FranPool` drives — Proxmox itself cannot see them while
+  the VM runs.
+- **Power:** ~192 W with the NAS drives (was ~163 W before, 2026-11-29 IPMI).
 
 - **CPU:** 2× Xeon E5-2660 v2 — 20c / 40t @ 2.2–3.0 GHz
 - **RAM:** 192 GB DDR3-1866 — 12× 16 GB, 188 GiB usable (24 slots, max 1.5 TB)
@@ -105,22 +114,26 @@ NAS — bulk media + nightly config backups, NFS-exported to the cluster.
 - **OS:** Unraid 7.3.1 (kernel 6.18.33)
 - **Storage:** 2× 10.9 TB HDD array + 476 GB SSD cache (Intel RMS25CB080 HBA) + 16 GB boot USB
 
-#### `TrueNas backup NAS` — Dell PowerEdge R720 · `.240`
-<details><summary>TrueNas backup NAS Photo</summary>
-<img src="docs/images/truenas-scale-r720.jpg" width="400" alt="TrueNas backup NAS">
-</details>
+#### `TrueNas backup NAS` — VM 240 on `pve` · `.240` (was a second R720 until 2026-11-30)
 
-NAS — TrueNAS SCALE (ZFS). The homelab's second R720.
+NAS — TrueNAS SCALE 25.10.7 (ZFS), now a **VM on the ProxMox R720**: q35/OVMF,
+4 cores, 32 GiB fixed (balloon off), 32 G boot disk on `local-lvm`, display
+`virtio` (the default `std` VGA gives vertical streaks under OVMF), starts at
+boot. The NIC carries the old R720's MAC (`D4:AE:52:AF:16:2D`) so the router's
+existing reservation still hands out `.240`. Config restored from the old box
+(`truenas-25.10.7-*.tar`, kept outside git).
 
-- **CPU:** 2× Xeon E5-2640 — 12c / 24t @ 2.5–3.0 GHz
-- **RAM:** ~110 GiB DDR3 usable (likely 128 GB; DIMM layout not enumerated — no root)
-- **OS:** TrueNAS SCALE 25.10.3.1 / Debian 12 (kernel 6.12.33)
-- **Storage:** 5× 5 TB Seagate ST5000LM000 HDD (ZFS `FranPool`, ~23 TB raw)
-  + 2× 256 GB SSDs — **likely Inland Professional** (Micro Center purchase;
-  Phison-controller white-label, model string just "SATA SSD"), behind the
-  SAS HBA: boot-pool (s/n `21120225603051`) and `VM_Pool`
-  (s/n `22082325601847`, fw SBFM61.5, 88% life — hosts master-3's 40 G zvol;
-  reclaimed 2026-07-06 from the legacy "Plex Pool") + DVD-RW
+- **Storage:** 5× 5 TB Seagate ST5000LM000 (2.5" SMR) = ZFS `FranPool`,
+  ~23 TB raw. **The pool is a 5-disk stripe — no redundancy, by choice:** this
+  NAS is the backup copy of the Unraid NAS, so losing it loses no primary data. Reached through the passed-through SAS2308 HBA.
+- **Shares:** SMB `FranArchives`, `FranMedia`, `FranHomeMedia`,
+  `FamilyHomeMedia`, `FranSecurityCam`. No replication/snapshot tasks.
+- **Retired hardware:** the second R720 (2× E5-2640, ~110 GiB DDR3) is powered
+  off — it drew ~119 W. Its two 256 GB SSDs (old `boot-pool`, s/n
+  `21120225603051`, and `VM_Pool`, s/n `22082325601847`) are pulled and
+  unused; **never put the old boot SSD on the HBA while VM 240 runs** (two
+  pools named `boot-pool`). Its controller is now in `pve`, so the old box
+  cannot boot its pool as-is any more.
 
 #### `M1 Mac Mini` — Apple M1 · `.96`
 <details><summary>M1 Mac Mini Photo</summary>
@@ -128,21 +141,31 @@ NAS — TrueNAS SCALE (ZFS). The homelab's second R720.
 </details>
 
 Hosts `mac-m1-worker`, the cluster's only **arm64** node (tainted
-`arch=arm64:NoSchedule` — see the next table), as a nested Ubuntu VM. Physical
+`arch=arm64:NoSchedule` — see the next table), as a nested Ubuntu VM. **Since
+2026-11-29 that VM is also the third control-plane/etcd member, a Ceph mon
+and a Ceph OSD** — it is no longer a throwaway worker. The VM's `.168` has a
+DHCP reservation on the router (etcd and the apiserver cert depend on it). Physical
 Mac specs (total RAM/storage, macOS version) not yet inventoried; figures
 below are what the guest VM reports to Kubernetes, not the host machine's
 full hardware. **Rebuilt 2026-09-05** — the Mac mini was factory-reset,
 destroying the original VM (see runbook below).
 
-- **vCPU / RAM (VM):** 2 vCPU / 3.3 GiB (downsized from 6 vCPU / ~5.3 GiB on
-  rebuild — bump if boinc-arm + media-reencode-arm get cramped)
+- **vCPU / RAM (VM):** 4 vCPU / 7.2 GiB (raised 2026-11-29 from 2 vCPU / 3.3 GiB
+  to carry a Ceph OSD; 150 G root + 150 G `vdb` = `osd.2`)
 - **OS (VM):** Ubuntu 26.04.1 LTS (kernel 7.0.0-31-generic), containerd 2.2.2
 - **IP (VM):** `.168`, SSH `fran@` (passwordless sudo)
 
 ##### Runbook: rebuild the M1 worker VM
 
-The whole node is disposable — no Ceph OSD/mon, no local state worth keeping —
-so a Mac reset just means: new VM, prep, rejoin. ~10 minutes.
+> ⚠️ **Outdated since 2026-11-29.** This runbook was written when the node was
+> a plain worker. It now holds an etcd member, mon `i` and `osd.2`, so losing
+> the VM also means: remove the dead etcd member (`etcdctl member remove`),
+> let Rook fail the mon over, purge `osd.2`, then rejoin with
+> `kubeadm join --control-plane` and give the new VM a blank 150 G second disk
+> for the OSD. The worker-only steps below are kept for reference.
+
+The whole node was disposable — no Ceph OSD/mon, no local state worth keeping —
+so a Mac reset just meant: new VM, prep, rejoin. ~10 minutes.
 
 1. **New VM** on the Mac (bridged networking so it gets its own `192.168.40.x`;
    set it to auto-start with macOS): Ubuntu Server **arm64**, hostname
@@ -181,20 +204,21 @@ has AVX2, so per-core it actually out-encodes the R720's Ivy Bridge Xeons at 35 
 
 ### Kubernetes nodes (VMs)
 
-VMs running **on the physical hosts above** — kubeadm, mixed-arch (7× amd64 +
-1× arm64). **HA control plane (2026-07-07):** 3 masters, one per physical
-machine, behind **kube-vip VIP `.171`** (the API endpoint for
+VMs running **on the physical hosts above** — kubeadm, mixed-arch (6× amd64 +
+1× arm64). **HA control plane (2026-07-07; third master moved from the
+TrueNAS box to the M1 on 2026-11-29/30):** 3 masters, one per physical
+machine, behind **kube-vip VIP `.171`** (kube-vip runs on the two amd64
+masters only) (the API endpoint for
 kubeconfigs, kubelets, and Cilium):
 
 | Node | Arch | Runs on | Role |
 |---|---|---|---|
-| `k8s-cluster-prod-master` | amd64 | `pve` (R720), VM 135 (`.172`) | Control plane 1/3 + Ceph OSD (870 EVO) + mon `c` |
+| `k8s-cluster-prod-master` | amd64 | `pve` (R720), VM 135 (`.172`) | Control plane 1/3 + Ceph OSD (870 EVO) + mon `j` |
 | `k8s-cp-old-ryzen-node` | amd64 | `fran` (B450M), VM 101 (`.108`, 2 vCPU / 8 GiB / 50 GiB) | Control plane 2/3 |
-| `k8s-cp-truenas-node` | amd64 | `truenas` VM (`.249`, 2 vCPU / 8 GiB / 50 GiB, on `VM_Pool` SSD) | Control plane 3/3 + Ceph OSD (135 G zvol) + mon `e` |
 | worker ×2 (Rocky Linux) | amd64 | `pve` (R720) | Workers (worker-1 also carries a Ceph OSD on the NVMe) |
 | `ubuntu24-gpu-box` | amd64 | `pve` (R720), **Tesla P4** (GPU passthrough), 20 vCPU (raised from 12, 2026-07-21) | GPU workloads (Plex, ollama, Frigate, Immich-ML, nvidia-gpu-exporter) |
-| `ubuntu-26-desktop-node` | amd64 | `fran` (B450M), VM 100 (`.76`, 10 vCPU / 16 GiB / 100 GiB, Ubuntu 26.04) | Worker + XFCE desktop + mon `d` |
-| `mac-m1-worker` | **arm64** | Ubuntu VM on `M1 Mac Mini` | arm64 worker (tainted `arch=arm64:NoSchedule`) |
+| `ubuntu-26-desktop-node` | amd64 | `fran` (B450M), VM 100 (`.76`, 10 vCPU / 16 GiB / 100 GiB, Ubuntu 26.04) | Worker + XFCE desktop + mon `h` |
+| `mac-m1-worker` | **arm64** | Ubuntu VM on `M1 Mac Mini` (`.168`, 4 vCPU / 7.2 GiB) | **Control plane 3/3 (joined 2026-11-29; replaced `k8s-cp-truenas-node`, removed 2026-11-30)** + Ceph OSD (`osd.2`, 150 G `vdb`) + mon `i` + arm64 worker. Taint: `arch=arm64:NoSchedule` only — the kubeadm `control-plane:NoSchedule` taint was removed 2026-11-30 so `boinc-arm` (and anything else tolerating `arch`) can still schedule here. **No kube-vip** on this node (VIP stays on the amd64 masters) |
 
 **GPU — Tesla P4:** 8 GB GDDR5, 2,560 CUDA cores (Pascal), 75 W single-slot, NVENC/NVDEC (incl. HEVC Main10/10-bit encode). **Time-sliced** (5 replicas, raised from 4 on 2026-07-21 to fit `nvidia-gpu-exporter`) so Plex + ollama + Frigate + Immich-ML + the exporter share it; consumers pinned with `nodeSelector: gpu=true`.
 
@@ -213,14 +237,15 @@ kubeconfigs, kubelets, and Cilium):
 > ⚠️ `/mnt/user` is shfs (FUSE) and hands out unstable NFS handles → pods hit `ESTALE`. Mitigated by setting `FranData` array-only (`shareUseCache=no`) + the `nfs-mount-healer` app. See [`gitops/README.md`](gitops/README.md) for detail.
 > The healer only covers the media namespaces — **backup CronJobs are not covered**, and with `concurrencyPolicy: Forbid` a single pod wedged on a dead mount silently blocks all future backups (bit etcd for 3.5 days, 2026-07-10). After a NAS event, sweep non-Running pods and each backup CronJob's `lastSuccessfulTime`; the fix is deleting the pod/job (container restarts don't remount).
 
-**Rook-Ceph** — block storage (`rook-ceph-block` / RBD): 3 OSDs, **one per
-physical drive** (2026-07-07): `osd.3` 150 G on the `pve` 980 PRO NVMe
-(worker-1), `osd.4` 150 G on the `pve` 870 EVO (master), `osd.0` 135 G on the
-truenas `VM_Pool` SSD (`k8s-cp-truenas-node`, zvol `VM_Pool/for-ceph`).
+**Rook-Ceph** — block storage (`rook-ceph-block` / RBD), Rook v1.15.9 / Ceph
+Squid 19.2.3 (upgraded 2026-11-29 — Reef 18.2.4+ `ceph-osd` segfaults on
+arm64). 3 OSDs on 3 physical hosts since 2026-11-30: `osd.4` 150 G (`pve`
+870 EVO, master), `osd.1` 477 G (`k8s-cp-old-ryzen-node`), `osd.2` 150 G
+(`mac-m1-worker`, virtual disk). History: the third OSD was `osd.0` on the
+TrueNAS box (135 G zvol) until that server was retired.
 `size=2` + one-OSD-per-node ⇒ every PG's replicas land on two different
-drives — **any single drive can die without data loss** (whole-R720 loss
-still risks PGs whose pair was 980+870). ~185 GiB usable. All three OSDs
-bench healthy when idle (65–175 MiB/s 4M writes, ~4.2–7.6 k IOPS 4K). MONs `c`/`d`/`e` pinned
+drives — **any single drive can die without data loss** (one OSD per physical host, so a whole-host loss is survivable too). ~185 GiB usable. All three OSDs
+bench healthy when idle (65–175 MiB/s 4M writes, ~4.2–7.6 k IOPS 4K). MONs `j`/`h`/`i` (pve / Ryzen desktop / M1, 2026-11-30) pinned
 via `ceph-mon=true` node labels to one per physical machine. ⚠️ CephCluster
 runs `useAllNodes/useAllDevices: true` — any empty raw disk attached to any
 node becomes an OSD automatically. **Managed out-of-band** (not in Git) —

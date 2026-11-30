@@ -13,7 +13,7 @@
       ansible.builtin.git:
         repo: https://github.com/rook/rook.git
         dest: /tmp/rook
-        version: v1.14.0
+        version: v1.15.9
         single_branch: true
         depth: 1
         force: true
@@ -56,7 +56,7 @@
             namespace: rook-ceph
           spec:
             cephVersion:
-              image: quay.io/ceph/ceph:v18.2.4
+              image: quay.io/ceph/ceph:v19.2.3
               allowUnsupported: false
             dataDirHostPath: /var/lib/rook
             skipUpgradeChecks: false

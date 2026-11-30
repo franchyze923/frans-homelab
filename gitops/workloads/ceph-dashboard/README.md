@@ -33,7 +33,7 @@ one per genuinely distinct physical machine.
 |-----|----------|----------------|-------|
 | osd.4 | k8s-cluster-prod-master | pve @ .10 (R720) | Samsung 870 EVO |
 | osd.1 | k8s-cp-old-ryzen-node | fran @ .9 (Ryzen) | Inland Professional 512GB |
-| osd.0 | k8s-cp-truenas-node | TrueNAS (bare metal) | `VM_Pool/for-ceph` zvol |
+| osd.2 | mac-m1-worker | M1 Mac Mini (VM) | 150 G virtual disk (`vdb`) — replaced `osd.0` on the TrueNAS box, 2026-11-30 |
 
 **How it got there:** added a 4th OSD (`osd.1`) on `fran @ 192.168.40.9`
 (the Ryzen box, physically distinct from pve) — an Inland Professional 512GB
@@ -59,7 +59,7 @@ PGs still landing on both pve nodes, not the hard guarantee we were after.
 preserved full weighted capacity, but was skipped for simplicity.)
 Consequence of exactly 3 hosts: since `replicas == hosts`, every PG uses all
 3, so all three drives hold a full copy regardless of size — pool capacity is
-capped at the smallest OSD (TrueNAS, 135GB), wasting most of the new 512GB
+capped at the smallest OSD (150GB since 2026-11-30; was the TrueNAS 135GB), wasting most of the new 512GB
 drive's headroom. Accepted as a deliberate simplicity trade-off.
 
 Removal sequence used: `ceph osd out osd.3` → waited for backfill to fully
