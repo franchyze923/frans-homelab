@@ -102,6 +102,16 @@ were never affected. Fix was the upgrade:
   mon_max_pg_per_osd 300` (was 250; ~254 PGs per OSD with 3 OSDs, mostly the
   15 RGW pools). Cluster is `HEALTH_OK`.
 
+- **`practice-store` object store deleted (2026-11-30):** no buckets, users or
+  OBCs on it. Rook removed the RGW and its pools; the dying gateway re-created
+  an orphan `practice-store.rgw.log` pool (32 PGs), removed by hand. PGs
+  297 -> 217, `mon_max_pg_per_osd` override removed (default 250 again).
+- **Ryzen host apt fixed:** `pve-enterprise` and `ceph` enterprise repos were
+  enabled without a subscription (401 on `apt-get update`); set
+  `Enabled: false` in both `.sources` files, same as `pve`.
+  Then full-upgraded (71 packages) and rebooted: Proxmox VE 9.3.1, kernel
+  7.0.14-31-pve. Both VMs, `ssd-inland`, etcd and Ceph came back clean.
+
 **Follow-ups** (M1 VM `.168` DHCP reservation added on the router 2026-11-30; TrueNAS UI cleanup of `VM_Pool`, the old VM and the ARC script done)**:** kube-vip runs on only two masters
 now (pve + Ryzen). Found and not fixed: `gitea-data-backup` pod
 wedged in ContainerCreating since mid-October (last success 2026-10-16),

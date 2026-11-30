@@ -95,7 +95,7 @@ Secondary standalone Proxmox host — Ryzen worker VM + XFCE desktop. Fastest pe
 
 - **CPU:** Ryzen 5 3600 — 6c / 12t @ ≤4.2 GHz (Zen2)
 - **RAM:** 40 GB DDR4-2133 — 16+8+16 GB, 39 GiB usable (4 slots, max 128 GB)
-- **OS:** Proxmox VE 9.1.7 / Debian 13 (kernel 6.17.13)
+- **OS:** Proxmox VE 9.3.1 / Debian 13 (kernel 7.0.14-31-pve; upgraded 2026-11-30)
 - **Storage (added 2026-11-30):** 256 GB "SATA SSD" (Inland, s/n
   `21120225603051` — the old TrueNAS boot disk, wiped; 79% life, ~36.5k h) as
   LVM-thin storage **`ssd-inland`** (225 G) — holds `ubuntu-26-desktop-node`'s
@@ -274,10 +274,6 @@ arm64). 3 OSDs on 3 physical hosts since 2026-11-30: `osd.4` 150 G (`pve`
 870 EVO, master), `osd.1` 477 G (`k8s-cp-old-ryzen-node`), `osd.2` 150 G
 (`mac-m1-worker`, virtual disk). History: the third OSD was `osd.0` on the
 TrueNAS box (135 G zvol) until that server was retired.
-`mon_max_pg_per_osd` is raised 250 -> 300 (2026-11-30): with 3 OSDs each
-carries ~254 PGs, two-thirds of them from the two near-empty RGW object
-stores (`my-store`, `practice-store`); deleting `practice-store` would bring it
-back under the default.
 `size=2` + one-OSD-per-node ⇒ every PG's replicas land on two different
 drives — **any single drive can die without data loss** (one OSD per physical host, so a whole-host loss is survivable too). ~185 GiB usable. All three OSDs
 bench healthy when idle (65–175 MiB/s 4M writes, ~4.2–7.6 k IOPS 4K). MONs `j`/`h`/`i` (pve / Ryzen desktop / M1, 2026-11-30) pinned
