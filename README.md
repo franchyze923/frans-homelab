@@ -40,7 +40,7 @@ README for now and gets its own directories as projects grow legs.
 
 ### Physical hosts
 
-Five bare-metal machines in use (a second R720 that ran TrueNAS was **retired 2026-11-30** — TrueNAS is now a VM on the ProxMox R720). Three of them carry Kubernetes nodes as **VMs** (ProxMox R720, Old Desktop, M1 Mac Mini — see the next table); the Unraid NAS serves storage; `fran-lenovo-rocky-9` is the standalone devbox and is **not part of the cluster**. Inventoried live over SSH, 2026-06-29; devbox added 2026-07-16; M1 Mac Mini added 2026-07-22 (physical specs not yet inventoried — see below).
+Six bare-metal machines in use (a second R720 that ran TrueNAS was **retired 2026-11-30** — TrueNAS is now a VM on the ProxMox R720). Three of them carry Kubernetes nodes as **VMs** (ProxMox R720, Old Desktop, M1 Mac Mini — see the next table); the Unraid NAS serves storage; the last two (`fran-lenovo-rocky-9` and the `M5 Pro Mac Mini`) are standalone workstations and are **not part of the cluster**. Inventoried live over SSH, 2026-06-29; devbox added 2026-07-16; M1 Mac Mini added 2026-07-22 (physical specs not yet inventoried — see below); M5 Pro Mac Mini added 2026-11-29.
 
 #### `ProxMox Server` — Dell PowerEdge R720 · `.10`
 <details><summary>ProxMox Server Photo</summary>
@@ -201,6 +201,32 @@ has AVX2, so per-core it actually out-encodes the R720's Ivy Bridge Xeons at 35 
 - **RAM:** 16 GB DDR4, 15 GiB usable (layout not enumerated — no passwordless sudo; 2 SODIMM slots, max 32 GB)
 - **OS:** Rocky Linux 9.8 (kernel 5.14.0-611.5.1.el9_7)
 - **Storage:** 256 GB Samsung PM981 NVMe (`MZVLB256HAHQ`) — OS only, no spare disk for Ceph
+
+#### `M5 Pro Mac Mini` — Apple M5 Pro (Mac17,16) · `.174`
+<!-- <details><summary>M5 Pro Mac Mini Photo</summary>
+<img src="docs/images/m5-mac-mini.jpg" width="400" alt="M5 Pro Mac Mini">
+</details> -->
+
+Workstation / Kubernetes client (`Frans-Mac-Mini-M5-Pro`) — **not a cluster
+member**, deliberately (2026-11-29): it's the fastest CPU in the house by a wide
+margin (~2× the Ryzen 5 5600 per core, ~3–4× the R720's Ivy Bridge Xeons), but
+macOS can't run a kubelet natively, so joining it would mean an arm64 VM that the
+x86-only workloads can't use and that can't reach the GPU. Runs `kubectl`, `helm`
+and `k9s` against the cluster (`homelab` context) plus a disposable local
+single-node cluster via **OrbStack** (`orbstack` context) for experiments. Best
+use of the GPU + 24 GB unified memory is native **ollama** inference — larger
+models than the P4's 8 GB can hold. Inventoried locally, 2026-11-29.
+
+- **CPU:** Apple M5 Pro — 15 cores (5 performance + 10 efficiency), arm64
+- **GPU:** Apple M5 Pro — 16-core integrated, shares the 24 GB unified memory
+- **RAM:** 24 GB unified (LPDDR5X, soldered — not upgradeable)
+- **OS:** macOS 27.2.1 (build 26B131, Darwin 27.2.0)
+- **Storage:** 500 GB Apple SSD `AP0512Z` (460 GiB APFS, ~328 GiB free) — the only drive
+- **Network:** both on `192.168.40.x` — Ethernet `en0` `.174` (primary) and
+  Wi-Fi `en1` `.162`. Two interfaces on one subnet caused a transient
+  `no route to host` to the API VIP on first use; disable Wi-Fi if it recurs
+- **Local k8s:** OrbStack 2.2.5, Kubernetes v1.36.5 single node, `local-path`
+  storage. Throwaway — toggling `k8s.enable` off/on wipes it
 
 ### Kubernetes nodes (VMs)
 
