@@ -60,7 +60,7 @@ Primary Proxmox host — runs master-1, the Rocky workers, and ubuntu24-gpu-box 
 
 - **CPU:** 2× Xeon E5-2660 v2 — 20c / 40t @ 2.2–3.0 GHz
 - **RAM:** 192 GB DDR3-1866 — 12× 16 GB, 188 GiB usable (24 slots, max 1.5 TB)
-- **OS:** Proxmox VE 9.2.3 / Debian 13 (kernel 7.0.6)
+- **OS:** Proxmox VE 9.3.1 / Debian 13 (kernel 7.0.14-31-pve; upgraded 2026-11-30)
 - **Storage:** 1 TB Samsung 980 PRO NVMe (`speedy-nvme-drive` LVM-thin — all
   k8s VM OS disks + worker-1's 150 G Ceph OSD; ~460 G free) + 500 GB Samsung
   870 EVO SATA SSD (Proxmox OS on `local-lvm`, plus master-1's 150 G Ceph OSD

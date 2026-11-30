@@ -112,6 +112,11 @@ were never affected. Fix was the upgrade:
   Then full-upgraded (71 packages) and rebooted: Proxmox VE 9.3.1, kernel
   7.0.14-31-pve. Both VMs, `ssd-inland`, etcd and Ceph came back clean.
 
+- **`pve` upgraded (2026-11-30):** Proxmox VE 9.2.3 -> 9.3.1, kernel 7.0.6 ->
+  7.0.14-31-pve, ~10 min outage with Ceph `noout`. HBA passthrough (TrueNAS
+  VM 240, autostarted, `FranPool` ONLINE) and Tesla P4 passthrough both
+  survived the new kernel; fans re-set to manual 20% (lost on reboot).
+
 **Follow-ups** (M1 VM `.168` DHCP reservation added on the router 2026-11-30; TrueNAS UI cleanup of `VM_Pool`, the old VM and the ARC script done)**:** kube-vip runs on only two masters
 now (pve + Ryzen). Found and not fixed: `gitea-data-backup` pod
 wedged in ContainerCreating since mid-October (last success 2026-10-16),
