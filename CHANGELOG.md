@@ -4,6 +4,23 @@ All notable changes to the homelab are recorded here — both **cluster**
 (provisioning, nodes, storage) and **GitOps** (apps). Newest first. Going
 forward, every change gets an entry here.
 
+## 2026-12-01
+
+### Open WebUI 0.13.2 -> 0.13.5, LM Studio on the M5 Mac Mini as a second backend
+- **Second model backend:** Open WebUI now lists models from both Ollama
+  (Tesla P4) and LM Studio on the M5 Pro Mac Mini
+  (`http://192.168.40.174:1234/v1`, OpenAI-compatible; needs "Serve on Local
+  Network" on). `OPENAI_API_BASE_URLS` / `OPENAI_API_KEYS` added to the
+  manifest, but those are PersistentConfig: the config table in `webui.db`
+  already held the default `api.openai.com` connection and the DB wins, so the
+  `openai.api_base_urls` / `openai.api_keys` rows were updated directly.
+- **Update:** pinned tag bumped v0.13.2 -> v0.13.5. Release notes checked:
+  0.13.5 has a **database migration** (each chat message stored separately;
+  old and new formats are incompatible, so no in-place downgrade) and 0.13.4
+  turns image settings into image connections on first start. Backup taken
+  first: `~/backups/open-webui-data-pre-v0.13.5-*.tgz` (844M, data dir plus a
+  consistent sqlite copy `webui-consistent.db`). Still no backup CronJob.
+
 ## 2026-11-29
 
 ### Rook v1.14.0 -> v1.15.9, Ceph Reef 18.2.4 -> Squid 19.2.3 (+ OSD on the M1)
