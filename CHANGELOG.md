@@ -21,6 +21,17 @@ forward, every change gets an entry here.
   first: `~/backups/open-webui-data-pre-v0.13.5-*.tgz` (844M, data dir plus a
   consistent sqlite copy `webui-consistent.db`). Still no backup CronJob.
 
+### Frigate: main camera stream 30 fps / 8 Mbit -> 15 fps / 4 Mbit
+Scrubbing recent recordings felt sluggish. Frigate itself was fine (28 ms
+inference, no skipped frames, ~1.1 of 4 cores, P4 at 5-9%, VOD playlists in
+0.5 s); the cost was client-side -- every seek pulled a ~10 MB, 2560x1920 @
+30 fps chunk. Changed the **camera's own encoder setting** (Reolink at
+`192.168.100.198`, via its `SetEnc` HTTP API from the Frigate pod): main
+stream now **15 fps, 4096 kbps**, resolution (2560x1920) and 2 s keyframe
+interval unchanged, so 10 s chunks are ~5 MB. This setting lives in the
+camera, not in git -- a camera factory reset reverts it. If stills look soft,
+raise the bitrate (up to 8192) and keep 15 fps. Sub stream (detect) untouched.
+
 ## 2026-11-29
 
 ### Rook v1.14.0 -> v1.15.9, Ceph Reef 18.2.4 -> Squid 19.2.3 (+ OSD on the M1)
