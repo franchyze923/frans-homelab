@@ -135,6 +135,18 @@ spec:
             # Point the frontend at the in-cluster Ollama service.
             - name: OLLAMA_BASE_URL
               value: "http://ollama:11434"
+            # Second backend: LM Studio on the M5 Pro Mac Mini (OpenAI-compatible
+            # API, outside the cluster). Its models show up in the picker next
+            # to the Ollama/Tesla P4 ones. LM Studio ignores the key, but Open
+            # WebUI wants a non-empty one.
+            # NOTE: these are PersistentConfig settings -- once the config table
+            # in webui.db has openai.api_base_urls, the DB wins and these envs
+            # only matter on a fresh data volume. To change the live value, use
+            # Admin Settings > Connections (or edit the config table).
+            - name: OPENAI_API_BASE_URLS
+              value: "http://192.168.40.174:1234/v1"
+            - name: OPENAI_API_KEYS
+              value: "lm-studio"
             # --- Keycloak SSO (client secret from out-of-band Secret) ---
             - name: WEBUI_URL
               value: "https://openwebui.franpolignano.com"
