@@ -6,10 +6,11 @@ forward, every change gets an entry here.
 
 ## 2026-12-16
 
-### hamclock: 1600x960 -> 800x480
-Its single-threaded render loop redraws the whole canvas continuously (~370m
-on the R720, ~90m after the move to the M5). Dropped the canvas to the base
-size to cut that further; switch the arg back if the dashboard looks too soft.
+### hamclock: 800x480 tried and reverted (still 1600x960)
+Tried the base canvas to cut CPU. It made no difference: ~91-93m on the M5 at
+both sizes (memory 16Mi -> 5Mi), so the cost is a fixed-rate loop, not the
+canvas size. Reverted. The real saving was the move to the M5 (~370m on the
+R720 -> ~90m).
 
 ### First apps moved to the M5: hamclock, keycloak, wavelog (+db), grafana, vaultwarden
 Goal: put the M5's faster, lower-power cores to use and take ~1 GiB off
