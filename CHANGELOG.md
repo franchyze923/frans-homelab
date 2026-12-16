@@ -6,6 +6,22 @@ forward, every change gets an entry here.
 
 ## 2026-12-16
 
+### First apps moved to the M5: hamclock, keycloak, wavelog (+db), grafana, vaultwarden
+Goal: put the M5's faster, lower-power cores to use and take ~1 GiB off
+worker-1 (80% memory). Checked all 45 app images: 31 already publish arm64;
+the `franchyze923/*` images, `postgis:17-3.5`, `excalidraw-room`, Frigate
+(tensorrt) and Immich ML (cuda) do not.
+- Each Deployment now tolerates `arch=arm64` and the control-plane taint, with
+  node affinity that **prefers** `hardware=m5` and otherwise allows only
+  non-control-plane nodes other than the M1 -- so they fall back to amd64
+  workers if the M5 is down (and do not move back on their own afterwards).
+- The keycloak / grafana / vaultwarden backup CronJobs got the same
+  tolerations; their podAffinity pins them to the app's node (RWO RBD).
+- wavelog and its MariaDB had no cpu limit; capped at 1 core each, since the
+  M5 is an etcd member.
+- `nfs-common` was missing on the M5 (needed for the NFS backup PVs);
+  installed by hand -- add it to whatever provisions the next node.
+
 ### `k8s-cluster-prod-worker-2` retired (8 nodes -> 7)
 It shared the R720 with worker-1 and the gpu box, so it added overhead but no
 failure-domain. worker-1 was cordoned for the drain so the ~20 evicted pods
