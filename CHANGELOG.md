@@ -4,6 +4,46 @@ All notable changes to the homelab are recorded here — both **cluster**
 (provisioning, nodes, storage) and **GitOps** (apps). Newest first. Going
 forward, every change gets an entry here.
 
+## 2026-12-16
+
+### `k8s-cluster-prod-worker-2` retired (8 nodes -> 7)
+It shared the R720 with worker-1 and the gpu box, so it added overhead but no
+failure-domain. worker-1 was cordoned for the drain so the ~20 evicted pods
+(*arr apps, forgejo, gitea, wavelog, cert-manager, rgw, toolbox) landed on
+`ubuntu-26-desktop-node` and `ubuntu24-gpu-box` instead of the node already at
+80% memory. Then `kubeadm reset -f`, kubelet disabled, `kubectl delete node`,
+VM 137 shut down with `onboot 0` (**not destroyed** -- `qm destroy 137` when
+sure). BOINC: `boinc` StatefulSet 3 -> 2 replicas, worker-2 dropped from the
+node affinity and its prefs override removed; PVC `boinc-data-boinc-2` is now
+orphaned.
+
+### Control plane moved from the M1 to the new M5 (`mac-m5-worker`)
+The M1 VM is on Wi-Fi: etcd peer round-trip to it averaged ~29 ms (0.9 ms to
+the Ryzen node) and it logged 300-400 ms reads. The new M5 VM
+(`192.168.40.244`, arm64, 6 vCPU / 8 GiB, wired) pings at ~1 ms and did
+~820 Mbit/s to `worker-2` against ~390-450 for the M1.
+- **Static IP on the M5:** it came up on DHCP. `/etc/netplan/50-cloud-init.yaml`
+  now pins `192.168.40.244/24` (same shape as the M1's); cloud-init network
+  config disabled via `/etc/cloud/cloud.cfg.d/99-disable-network-config.cfg`.
+  Original saved in `/root/netplan-backup/`. **The address is inside whatever
+  the router hands out -- reserve or exclude .244 there.**
+- **M5 joined as control plane:** `kubeadm reset` on the node (Node object
+  kept), then `kubeadm join --control-plane` via the VIP with
+  `--apiserver-advertise-address 192.168.40.244`. No kube-vip static pod on
+  it, same reasoning as the M1. kubeadm added the `control-plane:NoSchedule`
+  taint next to `arch=arm64`.
+- **M1 demoted to a plain worker:** Ceph `noout` set, `kubeadm reset -f`
+  (removed its etcd member), control-plane labels removed from the Node,
+  rejoined with a worker token, `noout` unset. `mon-l` and `osd.2` were down
+  for ~2 min; all 217 PGs back to active+clean. The M1 still hosts that mon
+  and OSD.
+- etcd = 3 members (pve master / Ryzen / M5), all healthy. M5 WAL fsync is
+  about the same as the pve master's (~86% under 8 ms, p99 ~16 ms). Pre-change
+  snapshot: `/var/lib/etcd/pre-m5-join-20261216.db` on the pve master.
+- Earlier the same day the API was down ~15:54-18:31 UTC: the M1 and the Ryzen
+  node were both off, so etcd had 1 of 3 members and the master's apiserver
+  crash-looped (36 restarts). Cause of the two nodes being off not established.
+
 ## 2026-12-01
 
 ### Open WebUI 0.13.2 -> 0.13.5, LM Studio on the M5 Mac Mini as a second backend
