@@ -6,6 +6,15 @@ forward, every change gets an entry here.
 
 ## 2026-12-16
 
+### Immich: v3.4.2 -> v3.4.3
+Patch release (2026-12-16) fixing a **critical RCE through exiftool on file
+upload**, plus the Prometheus exporter listening fix. Release notes checked:
+no breaking changes, no postgres/vectorchord image bump (reference compose
+still on `14-vectorchord0.4.3-pgvectors0.2.0`, valkey 9). Bumped
+`immich-server` + `immich-machine-learning` (`-cuda`) together. Manual DB
+backup taken immediately before (`immich-db-backup-pre-v343` job from the
+CronJob, 583M dump on NFS). v4.0.0 is still at rc.3 -- not taken.
+
 ### hamclock: 800x480 tried and reverted (still 1600x960)
 Tried the base canvas to cut CPU. It made no difference: ~91-93m on the M5 at
 both sizes (memory 16Mi -> 5Mi), so the cost is a fixed-rate loop, not the
