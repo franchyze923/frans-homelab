@@ -82,7 +82,7 @@ spec:
           image: docker.io/ggilman/hamclock:latest
           # Resolution is the command arg, not an env var. Bigger canvases
           # (2400x1440, 3200x1920) cost more CPU/RAM for the render loop.
-          args: ["hamclock-1600x960"]
+          args: ["hamclock-800x480"]
           env:
             - name: TZ
               value: "America/New_York"

@@ -6,6 +6,11 @@ forward, every change gets an entry here.
 
 ## 2026-12-16
 
+### hamclock: 1600x960 -> 800x480
+Its single-threaded render loop redraws the whole canvas continuously (~370m
+on the R720, ~90m after the move to the M5). Dropped the canvas to the base
+size to cut that further; switch the arg back if the dashboard looks too soft.
+
 ### First apps moved to the M5: hamclock, keycloak, wavelog (+db), grafana, vaultwarden
 Goal: put the M5's faster, lower-power cores to use and take ~1 GiB off
 worker-1 (80% memory). Checked all 45 app images: 31 already publish arm64;

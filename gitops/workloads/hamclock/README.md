@@ -20,7 +20,7 @@ Everything persists on the `hamclock-config` PVC.
 
 ## Notes
 
-- Resolution is the container *command arg* (`hamclock-1600x960` in the
+- Resolution is the container *command arg* (`hamclock-800x480` in the
   manifest). Options: 800x480 / 1600x960 / 2400x1440 / 3200x1920 — bigger
   costs more CPU for the render loop.
 - The web UI is a live view of a single shared canvas: every browser tab
