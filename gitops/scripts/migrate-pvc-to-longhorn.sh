@@ -7,6 +7,8 @@
 # the app is scaled to 0 in Git first, and the new PVC is declared in Git.
 # Runs a one-off Job (rsync -aHAX, numeric ids), then a checksum dry-run that
 # must report zero differences. The old PVC is only read, never modified.
+# SELinux labels are skipped: files written on the old Rocky workers carry
+# them, and the Ubuntu nodes (no SELinux) refuse to set them.
 set -euo pipefail
 ns=$1 old=$2 new=$3
 job="pvc-copy-${new}"; job=${job:0:63}
@@ -38,9 +40,9 @@ spec:
           args:
             - |
               apk add --no-cache rsync >/dev/null
-              rsync -aHAX --numeric-ids --info=stats1 /src/ /dst/
+              rsync -aHAX --numeric-ids --filter='-x security.selinux' --info=stats1 /src/ /dst/
               echo "--- verify (checksum dry-run; lines below = differences)"
-              n=\$(rsync -aHAXnc --numeric-ids --delete --out-format='%i %n' /src/ /dst/ | tee /dev/stderr | wc -l)
+              n=\$(rsync -aHAXnc --numeric-ids --filter='-x security.selinux' --delete --out-format='%i %n' /src/ /dst/ | tee /dev/stderr | wc -l)
               echo "differences: \$n"
               echo "src: \$(du -sx /src | cut -f1)K  \$(find /src -xdev | wc -l) entries"
               echo "dst: \$(du -sx /dst | cut -f1)K  \$(find /dst -xdev | wc -l) entries"

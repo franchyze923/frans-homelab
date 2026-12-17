@@ -132,7 +132,7 @@ metadata:
   name: python-demo
   namespace: python-demo
 spec:
-  replicas: 0
+  replicas: 1
   selector:
     matchLabels:
       app: python-demo
@@ -187,7 +187,7 @@ spec:
         # PVC-backed volume = persistent; outlives the pod entirely.
         - name: persistent
           persistentVolumeClaim:
-            claimName: python-demo-pvc
+            claimName: python-demo-pvc-lh
 ---
 # Service: exposes the server via a LoadBalancer.
 # The Cilium LB-IPAM sharing annotations let this service share one
