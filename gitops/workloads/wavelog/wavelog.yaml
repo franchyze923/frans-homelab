@@ -27,6 +27,21 @@ spec:
     requests:
       storage: 5Gi
 ---
+# Longhorn replacement for the Ceph PVC above (storage migration, 2026-12-17).
+# The Ceph PVC is kept, unused, as the rollback until Ceph is torn down.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: wavelog-db-data-lh
+  namespace: wavelog
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 5Gi
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -40,6 +55,21 @@ spec:
     requests:
       storage: 5Gi
 ---
+# Longhorn replacement for the Ceph PVC above (storage migration, 2026-12-17).
+# The Ceph PVC is kept, unused, as the rollback until Ceph is torn down.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: wavelog-data-lh
+  namespace: wavelog
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 5Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -48,7 +78,7 @@ metadata:
   labels:
     app: wavelog-db
 spec:
-  replicas: 1
+  replicas: 0
   # Recreate: RWO PVC, avoid Multi-Attach on reschedule
   strategy:
     type: Recreate
@@ -164,7 +194,7 @@ metadata:
   labels:
     app: wavelog
 spec:
-  replicas: 1
+  replicas: 0
   # Recreate: RWO PVC, avoid Multi-Attach on reschedule
   strategy:
     type: Recreate

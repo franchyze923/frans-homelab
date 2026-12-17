@@ -19,13 +19,28 @@ spec:
     requests:
       storage: 5Gi
 ---
+# Longhorn replacement for the Ceph PVC above (storage migration, 2026-12-17).
+# The Ceph PVC is kept, unused, as the rollback until Ceph is torn down.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: forgejo-data-lh
+  namespace: forgejo
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 5Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: forgejo
   namespace: forgejo
 spec:
-  replicas: 1
+  replicas: 0
   # Recreate: data PVC is ReadWriteOnce and sqlite wants a single writer.
   strategy:
     type: Recreate

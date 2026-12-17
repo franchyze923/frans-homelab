@@ -18,6 +18,21 @@ spec:
     requests:
       storage: 1Gi
 ---
+# Longhorn replacement for the Ceph PVC above (storage migration, 2026-12-17).
+# The Ceph PVC is kept, unused, as the rollback until Ceph is torn down.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gift-list-data-lh
+  namespace: gift-list
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 1Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -26,7 +41,7 @@ metadata:
   labels:
     app: gift-list
 spec:
-  replicas: 1
+  replicas: 0
   # Recreate: data PVC is ReadWriteOnce and SQLite wants a single writer.
   strategy:
     type: Recreate
