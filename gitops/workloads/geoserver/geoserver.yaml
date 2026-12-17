@@ -75,7 +75,7 @@ metadata:
   labels:
     app: geoserver
 spec:
-  replicas: 0
+  replicas: 1
   # Recreate: data PVC is ReadWriteOnce, so RollingUpdate deadlocks with a
   # Multi-Attach error (old pod holds the volume) when the pod is replaced.
   strategy:
@@ -163,7 +163,7 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: geoserver-data
+            claimName: geoserver-data-lh
         - name: data-backup
           persistentVolumeClaim:
             claimName: geoserver-data-backup
@@ -248,7 +248,7 @@ spec:
           volumes:
             - name: data
               persistentVolumeClaim:
-                claimName: geoserver-data
+                claimName: geoserver-data-lh
             - name: data-backup
               persistentVolumeClaim:
                 claimName: geoserver-data-backup

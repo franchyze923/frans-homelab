@@ -38,7 +38,7 @@ metadata:
   labels:
     app: postgis
 spec:
-  replicas: 0
+  replicas: 1
   # Recreate: RWO PVC, same Multi-Attach reasoning as geoserver
   strategy:
     type: Recreate
@@ -94,7 +94,7 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: postgis-data
+            claimName: postgis-data-lh
         # Default /dev/shm is 64Mi; parallel PostGIS queries overflow it
         # ("could not resize shared memory segment"). tmpfs counts against
         # the container's 2Gi memory limit.
