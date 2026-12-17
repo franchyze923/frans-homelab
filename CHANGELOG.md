@@ -62,13 +62,18 @@ Longhorn, then retire the M1. Longhorn runs **alongside** Ceph;
   delete the hook Job before the next sync can apply.
 - **UI:** https://longhorn.franpolignano.com (chart's built-in HTTPRoute on
   `main-gateway`; LAN-only, and the UI itself has **no login**).
-- **Still on Ceph:** `immich-data` (300 GB provisioned, ~45 GB real; needs
-  more Ryzen-side space than the temporary disk has), `boinc-arm` on the M1
-  (goes away with the M1), and the orphaned `boinc-data-boinc-1/2`.
-- **Overseerr backup fixed on the way:** it had never succeeded -- its NFS
-  folder (`k8s-pvs/overseerr` on Unraid) was root-owned `755`, so the
-  root-squashed job got "Permission denied". `chmod 777` to match the other
-  apps' folders; first backup taken before the move.
+- **`immich-data` (46 GB, 230k files):** needed more Ryzen-side space than
+  the temporary SSD disk has, so `ubuntu-26-desktop-node` got a second
+  temporary Longhorn disk: 350 GB from the Ryzen's 4 TB HDD (VM 100 `scsi2`,
+  `/var/lib/longhorn-hdd`, Longhorn disk `hdd-temp`, scheduling disabled after
+  placement so nothing else lands on it). Copied **while Immich was running**
+  (copy job pinned to the server's node, RWO allows that), then the server
+  was stopped only for a catch-up rsync + size/mtime verify (0 differences) --
+  about 8 minutes of downtime instead of an hour. Writes to this volume wait
+  on the HDD until its replica moves to the 477 GB SSD.
+- **Still on Ceph:** only `boinc-arm` on the M1 (goes away with the M1) and
+  the orphaned `boinc-data-boinc-1/2`. Every app's old Ceph PVC is still
+  there, unused, as the rollback.
 
 ### `k8s-cluster-prod-worker-1` retired (7 nodes -> 6)
 It shared the R720 with `ubuntu24-gpu-box`, so it added no hardware
