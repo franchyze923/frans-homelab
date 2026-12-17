@@ -51,6 +51,21 @@ spec:
     requests:
       storage: 1Gi
 ---
+# Longhorn replacement for the Ceph PVC above (storage migration, 2026-12-17).
+# The Ceph PVC is kept, unused, as the rollback until Ceph is torn down.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: metube-config-lh
+  namespace: metube
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 1Gi
+---
 # NFS volume for config backups (survives cluster rebuilds)
 apiVersion: v1
 kind: PersistentVolume
@@ -92,7 +107,7 @@ metadata:
   name: metube
   namespace: metube
 spec:
-  replicas: 1
+  replicas: 0
   selector:
     matchLabels:
       app: metube
