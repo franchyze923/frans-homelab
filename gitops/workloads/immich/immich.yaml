@@ -74,6 +74,22 @@ spec:
     requests:
       storage: 300Gi
 ---
+# Longhorn replacement for the Ceph PVC above (storage migration, 2026-12-17).
+# Its Ryzen-side replica sits on a TEMPORARY disk on the 4 TB HDD
+# (/var/lib/longhorn-hdd on desktop-node) until Ceph frees the 477 GB SSD.
+# The Ceph PVC is kept, unused, as the rollback until Ceph is torn down.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: immich-data-lh
+  namespace: immich
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 300Gi
+---
 # Original photos/videos on Unraid NFS at /mnt/user/FranData/immich (static PV,
 # Retain -- photos survive a PVC delete). Matches the other media shares.
 apiVersion: v1
