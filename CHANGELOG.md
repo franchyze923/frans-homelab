@@ -4,6 +4,21 @@ All notable changes to the homelab are recorded here — both **cluster**
 (provisioning, nodes, storage) and **GitOps** (apps). Newest first. Going
 forward, every change gets an entry here.
 
+## 2026-12-17
+
+### `k8s-cluster-prod-worker-1` retired (7 nodes -> 6)
+It shared the R720 with `ubuntu24-gpu-box`, so it added no hardware
+redundancy. Drained with `ubuntu-26-desktop-node` cordoned so everything
+(ArgoCD, ELK, GeoServer/PostGIS, Immich postgres/redis, the small dashboards)
+landed on the gpu box rather than the RAM-overcommitted Ryzen host; all pods
+came back Running. Then `kubeadm reset`, kubelet disabled, node deleted,
+VM 136 set `onboot 0` and shut down (**not destroyed**; frees 16 GB / 12 vCPU
+on the R720). BOINC amd64 fleet is now the desktop node only (`replicas: 1`,
+worker-1 prefs override removed); PVC `boinc-data-boinc-1` is left orphaned
+alongside `boinc-data-boinc-2`. General amd64 workers are now one per
+physical host: gpu box (R720) and desktop node (Ryzen). If headroom gets
+tight, grow the gpu box VM.
+
 ## 2026-12-16
 
 ### Immich: v3.4.2 -> v3.4.3

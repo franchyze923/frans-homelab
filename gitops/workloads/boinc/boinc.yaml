@@ -14,16 +14,15 @@
 #     cores get used at full speed. BOINC also runs its science apps at nice 19.
 #   - BOINC's own prefs cap cores per node (thermals/power -- desktop-node
 #     lives on the Ryzen Proxmox host that hits 84C under full encode load).
-#     Defaults to 25%; worker-1/2 have per-node overrides tuned to 3 cores
-#     each so both workers match and each roughly keeps up with the Ryzen
-#     node's output (2 faster cores). Halved across the board on 2026-08-26
+#     Defaults to 25% (2 of the desktop-node's 8 cores); per-node override
+#     files are still supported (see the M1). Halved across the board on 2026-08-26
 #     to cut power draw; the M1 additionally throttled to ~half a core via
 #     cpu_usage_limit on 2026-08-28. Adjust max_ncpus_pct below to change.
 #
 # Node placement mirrors media-reencode's hard-won rules: off the gpu box
 # (Plex/Frigate/ollama), off control-planes (untainted prod master starved
-# etcd under an 8-core encode on 2026-07-15). amd64 fleet = worker-1,
-# desktop-node (worker-2 retired 2026-12-16), one pod each via anti-affinity. The tainted arm64
+# etcd under an 8-core encode on 2026-07-15). amd64 fleet = desktop-node
+# only (worker-2 retired 2026-12-16, worker-1 2026-12-17). The tainted arm64
 # M1 gets its own single-replica StatefulSet at the bottom (boinc/client has
 # no multi-arch manifest, so the arm64v8 tag needs a separate template).
 #
@@ -71,20 +70,6 @@ data:
       <cpu_usage_limit>100</cpu_usage_limit>
       <ram_max_used_busy_pct>20</ram_max_used_busy_pct>
       <ram_max_used_idle_pct>20</ram_max_used_idle_pct>
-      <disk_max_used_gb>4</disk_max_used_gb>
-      <work_buf_min_days>0.1</work_buf_min_days>
-      <work_buf_additional_days>0.25</work_buf_additional_days>
-    </global_preferences>
-  # worker-1 (12 vCPU): BOINC truncates ncpus*pct/100, so 25% -> 3 of 12
-  # (was 59% -> 7 until 2026-08-26). RAM stays at 30% (~4.8Gi of 16Gi, under
-  # the 8Gi container limit); plenty for 3 tasks.
-  global_prefs_override.k8s-cluster-prod-worker-1.xml: |
-    <global_preferences>
-      <run_on_batteries>0</run_on_batteries>
-      <max_ncpus_pct>25</max_ncpus_pct>
-      <cpu_usage_limit>100</cpu_usage_limit>
-      <ram_max_used_busy_pct>30</ram_max_used_busy_pct>
-      <ram_max_used_idle_pct>30</ram_max_used_idle_pct>
       <disk_max_used_gb>4</disk_max_used_gb>
       <work_buf_min_days>0.1</work_buf_min_days>
       <work_buf_additional_days>0.25</work_buf_additional_days>
@@ -141,7 +126,7 @@ data:
     }
 
     # Per-node prefs beat the shared default (NODE_NAME from the downward
-    # API) — this is how worker-1/2 get different percentages but equal cores.
+    # API) — this is how a node gets a different percentage (see the M1).
     # Resolved every pass, not once at startup: a per-node file added later
     # (M1, 2026-08-28) was otherwise ignored until the pod restarted.
     while true; do
@@ -180,9 +165,9 @@ metadata:
     app: boinc
 spec:
   serviceName: boinc
-  # One pod per allowed node. Scale down (2 -> 1 -> 0) to cut power draw;
+  # One pod per allowed node. Scale down (1 -> 0) to cut power draw;
   # anti-affinity keeps whatever remains spread out.
-  replicas: 2
+  replicas: 1
   podManagementPolicy: Parallel
   selector:
     matchLabels:
@@ -208,7 +193,6 @@ spec:
                   - key: kubernetes.io/hostname
                     operator: In
                     values:
-                      - k8s-cluster-prod-worker-1
                       - ubuntu-26-desktop-node
       containers:
         - name: client
