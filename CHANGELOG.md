@@ -6,6 +6,39 @@ forward, every change gets an entry here.
 
 ## 2026-12-17
 
+### Longhorn 1.13.1 installed; storage migration off Rook-Ceph started
+Goal: replace Rook-Ceph (which still needs the Wi-Fi M1 for a mon + OSD) with
+Longhorn, then retire the M1. Longhorn runs **alongside** Ceph;
+`rook-ceph-block` is still the default class.
+
+- **Disks:** new virtual disks, ext4 at `/var/lib/longhorn` (fstab by UUID):
+  400 GB on `ubuntu24-gpu-box` (VM 107 `scsi1`, `speedy-nvme-drive`) and
+  120 GB on `ubuntu-26-desktop-node` (VM 100 `scsi1`, Ryzen `local-lvm`).
+  The Ryzen one is temporary/small: that thin pool is only 137 GB and is now
+  over-provisioned (170 GB of volumes), so Longhorn's 30% disk reserve
+  (82 GB schedulable) is what keeps it from filling. It gets replaced by the
+  477 GB SSD once Ceph gives it back.
+- **Node prep** (gpu box, desktop node, M5): `iscsid` enabled, `iscsi_tcp`
+  loaded at boot (`/etc/modules-load.d/longhorn.conf`), and
+  `/etc/multipath/conf.d/longhorn.conf` blacklisting `sd*` (multipathd was
+  active on all three and grabs Longhorn devices otherwise).
+- **Install:** `gitops/apps/longhorn.yaml` (Helm chart via Argo CD). 2 replicas,
+  hard node anti-affinity = one copy per physical machine (R720 + Ryzen).
+  Components pinned with node label `longhorn=true` (gpu box, desktop node,
+  M5); data disks only where `node.longhorn.io/create-default-disk=true`
+  (gpu box, desktop node). **The M5 attaches volumes but stores nothing.**
+  StorageClass `longhorn`, reclaim policy `Retain`.
+- **Per-app procedure** (proven on `python-demo` and `heimdall`): run the
+  app's backup; commit `replicas: 0` + a new `<name>-lh` PVC; run
+  `gitops/scripts/migrate-pvc-to-longhorn.sh <ns> <old> <new>` (rsync + a
+  checksum verify that must show 0 differences); commit `replicas: 1` with
+  every `claimName` (app **and** its backup CronJob) pointed at `-lh`. The
+  Ceph PVC stays in the manifest, unused, as the rollback until Ceph teardown.
+- **Gotcha:** files written on the old Rocky workers carry SELinux labels the
+  Ubuntu nodes refuse to set; the script skips `security.selinux`.
+- **Migrated so far:** `python-demo-pvc` (counter 101 -> 102 across the move),
+  `heimdall-config`. 35 Ceph PVCs to go.
+
 ### `k8s-cluster-prod-worker-1` retired (7 nodes -> 6)
 It shared the R720 with `ubuntu24-gpu-box`, so it added no hardware
 redundancy. Drained with `ubuntu-26-desktop-node` cordoned so everything

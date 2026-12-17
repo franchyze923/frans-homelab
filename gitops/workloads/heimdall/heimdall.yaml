@@ -3,7 +3,7 @@ kind: Namespace
 metadata:
   name: heimdall
 ---
-# Config on Ceph RBD for reliability (no stale NFS handles)
+# Config on replicated block storage for reliability (no stale NFS handles)
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -75,7 +75,7 @@ metadata:
   labels:
     app: heimdall
 spec:
-  replicas: 0
+  replicas: 1
   # Recreate: config PVC is ReadWriteOnce, so RollingUpdate deadlocks with a
   # Multi-Attach error (old pod holds the volume) when the pod is replaced.
   strategy:
@@ -133,7 +133,7 @@ spec:
       volumes:
         - name: config
           persistentVolumeClaim:
-            claimName: heimdall-config
+            claimName: heimdall-config-lh
         - name: config-backup
           persistentVolumeClaim:
             claimName: heimdall-config-backup
@@ -206,7 +206,7 @@ spec:
           volumes:
             - name: config
               persistentVolumeClaim:
-                claimName: heimdall-config
+                claimName: heimdall-config-lh
             - name: config-backup
               persistentVolumeClaim:
                 claimName: heimdall-config-backup
