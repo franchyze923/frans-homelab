@@ -6,6 +6,14 @@ forward, every change gets an entry here.
 
 ## 2026-12-17
 
+### Longhorn: gpu-box disk grown to match the Ryzen SSD
+VM 107 `scsi1` 400 -> 480 GB (`qm resize`, online `resize2fs`), so both data
+disks are ~470 GB. Reserve on the gpu-box disk lowered from 30% (117 GB) to
+50 GB to match `ssd-477` (set on the Longhorn node, not in Git). With ~420 GB
+schedulable per side, `storageOverProvisioningPercentage` dropped 300 -> 200.
+Note: `speedy-nvme-drive` is now ~896 GB provisioned of 913 GB (47% actually
+used), so there is no more un-overcommitted room to grow VM disks on it.
+
 ### `mac-m1-worker` retired (6 nodes -> 5); Longhorn on its permanent disks
 - **M1 removed:** with Ceph gone it ran only system pods. Drained,
   `kubeadm reset`, kubelet disabled, node deleted, VM powered off (not

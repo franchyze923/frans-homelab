@@ -1,7 +1,7 @@
 # Longhorn block storage (replaced Rook-Ceph on 2026-12-17).
 #
 # Layout: data lives on a dedicated disk on exactly two nodes, one per
-# physical machine -- ubuntu24-gpu-box (R720; 400 GB virtual disk on the NVMe,
+# physical machine -- ubuntu24-gpu-box (R720; 480 GB virtual disk on the NVMe,
 # /var/lib/longhorn) and ubuntu-26-desktop-node (Ryzen; the passed-through
 # 477 GB SATA SSD, /var/lib/longhorn-ssd, added by hand as disk `ssd-477`). 2 replicas with hard node anti-affinity =
 # one copy on each machine. mac-m5-worker runs the Longhorn agents so its pods
@@ -54,9 +54,10 @@ spec:
           createDefaultDiskLabeledNodes: true
           defaultDataPath: /var/lib/longhorn
           # Scheduling counts provisioned size; real usage is a fraction of it
-          # (521 GB provisioned vs ~91 GB used per side, 2026-12-17). Needed
-          # because the gpu-box disk is 392 GB. Watch real free space instead.
-          storageOverProvisioningPercentage: 300
+          # (521 GB provisioned vs ~91 GB used per side, 2026-12-17). Both data
+          # disks are ~470 GB with 50 GB reserved (~420 GB schedulable each),
+          # so 200% leaves ~315 GB of new provisioning. Watch real free space.
+          storageOverProvisioningPercentage: 200
           # Same placement rules for the pods Longhorn creates itself
           # (instance managers, CSI plugin, engine images).
           systemManagedComponentsNodeSelector: "longhorn:true"
