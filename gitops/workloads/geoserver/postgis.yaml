@@ -15,6 +15,21 @@ spec:
     requests:
       storage: 10Gi
 ---
+# Longhorn replacement for the Ceph PVC above (storage migration, 2026-12-17).
+# The Ceph PVC is kept, unused, as the rollback until Ceph is torn down.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgis-data-lh
+  namespace: geoserver
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 10Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -23,7 +38,7 @@ metadata:
   labels:
     app: postgis
 spec:
-  replicas: 1
+  replicas: 0
   # Recreate: RWO PVC, same Multi-Attach reasoning as geoserver
   strategy:
     type: Recreate

@@ -17,6 +17,21 @@ spec:
     requests:
       storage: 20Gi
 ---
+# Longhorn replacement for the Ceph PVC above (storage migration, 2026-12-17).
+# The Ceph PVC is kept, unused, as the rollback until Ceph is torn down.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: geoserver-data-lh
+  namespace: geoserver
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 20Gi
+---
 # NFS volume for data-dir backups (survives cluster rebuilds)
 apiVersion: v1
 kind: PersistentVolume
@@ -60,7 +75,7 @@ metadata:
   labels:
     app: geoserver
 spec:
-  replicas: 1
+  replicas: 0
   # Recreate: data PVC is ReadWriteOnce, so RollingUpdate deadlocks with a
   # Multi-Attach error (old pod holds the volume) when the pod is replaced.
   strategy:

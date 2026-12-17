@@ -17,6 +17,21 @@ spec:
     requests:
       storage: 2Gi
 ---
+# Longhorn replacement for the Ceph PVC above (storage migration, 2026-12-17).
+# The Ceph PVC is kept, unused, as the rollback until Ceph is torn down.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: elasticsearch-pvc-lh
+  namespace: elk
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 2Gi
+---
 # NFS volume for data backups (survives cluster rebuilds)
 apiVersion: v1
 kind: PersistentVolume
@@ -59,7 +74,7 @@ metadata:
   name: elasticsearch
   namespace: elk
 spec:
-  replicas: 1
+  replicas: 0
   selector:
     matchLabels:
       app: elasticsearch

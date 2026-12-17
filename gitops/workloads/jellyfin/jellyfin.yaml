@@ -19,6 +19,23 @@ spec:
       # 10Gi, essentially full. rook-ceph-block supports online expansion.
       storage: 25Gi
 ---
+# Longhorn replacement for the Ceph PVC above (storage migration, 2026-12-17).
+# The Ceph PVC is kept, unused, as the rollback until Ceph is torn down.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jellyfin-config-lh
+  namespace: jellyfin
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      # Raised 10 -> 25Gi (2026-07-21): metadata cache alone was 8.4G of the
+      # 10Gi, essentially full. longhorn supports online expansion.
+      storage: 25Gi
+---
 # NFS volume for config backups (survives cluster rebuilds)
 apiVersion: v1
 kind: PersistentVolume
@@ -166,7 +183,7 @@ metadata:
   labels:
     app: jellyfin
 spec:
-  replicas: 1
+  replicas: 0
   # Recreate: config PVC is ReadWriteOnce, so RollingUpdate deadlocks with a
   # Multi-Attach error (old pod holds the volume) when the pod is replaced.
   strategy:

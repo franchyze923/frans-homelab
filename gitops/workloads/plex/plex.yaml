@@ -18,6 +18,21 @@ spec:
     requests:
       storage: 40Gi
 ---
+# Longhorn replacement for the Ceph PVC above (storage migration, 2026-12-17).
+# The Ceph PVC is kept, unused, as the rollback until Ceph is torn down.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: plex-config-lh
+  namespace: plex
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 40Gi
+---
 # NFS volume for config backups (survives cluster rebuilds)
 apiVersion: v1
 kind: PersistentVolume
@@ -163,7 +178,7 @@ metadata:
   labels:
     app: plex
 spec:
-  replicas: 1
+  replicas: 0
   # Recreate (not RollingUpdate): the config PVC is ReadWriteOnce on Ceph RBD,
   # so the old pod must release it before the new pod can attach -- otherwise
   # node moves deadlock with a Multi-Attach error.

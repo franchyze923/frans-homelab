@@ -21,6 +21,20 @@ spec:
     requests:
       storage: 10Gi
 ---
+# Longhorn replacement for the Ceph PVC above (storage migration, 2026-12-17).
+# The Ceph PVC is kept, unused, as the rollback until Ceph is torn down.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: immich-postgres-lh
+  namespace: immich
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 10Gi
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -29,6 +43,20 @@ metadata:
 spec:
   accessModes: [ReadWriteOnce]
   storageClassName: rook-ceph-block
+  resources:
+    requests:
+      storage: 10Gi
+---
+# Longhorn replacement for the Ceph PVC above (storage migration, 2026-12-17).
+# The Ceph PVC is kept, unused, as the rollback until Ceph is torn down.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: immich-model-cache-lh
+  namespace: immich
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn
   resources:
     requests:
       storage: 10Gi
@@ -195,7 +223,7 @@ metadata:
   labels:
     app: immich-postgres
 spec:
-  replicas: 1
+  replicas: 0
   strategy:
     type: Recreate
   selector:
@@ -325,7 +353,7 @@ metadata:
   labels:
     app: immich-machine-learning
 spec:
-  replicas: 1
+  replicas: 0
   strategy:
     type: Recreate
   selector:
@@ -390,7 +418,7 @@ metadata:
   labels:
     app: immich-server
 spec:
-  replicas: 1
+  replicas: 0
   strategy:
     type: Recreate
   selector:
