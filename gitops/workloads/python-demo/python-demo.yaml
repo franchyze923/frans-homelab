@@ -30,6 +30,22 @@ spec:
     requests:
       storage: 1Gi
 ---
+# Longhorn replacement for the Ceph PVC above (storage migration pilot,
+# 2026-12-17). The Ceph PVC is kept, unused, as the rollback until Ceph is
+# torn down.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: python-demo-pvc-lh
+  namespace: python-demo
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 1Gi
+---
 # ConfigMap #2: the Python program itself.
 # Mounting the script via a ConfigMap means we can use the stock
 # python image and still ship our own code into the container.
@@ -116,7 +132,7 @@ metadata:
   name: python-demo
   namespace: python-demo
 spec:
-  replicas: 1
+  replicas: 0
   selector:
     matchLabels:
       app: python-demo
