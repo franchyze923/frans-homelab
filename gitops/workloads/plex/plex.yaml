@@ -178,7 +178,7 @@ metadata:
   labels:
     app: plex
 spec:
-  replicas: 0
+  replicas: 1
   # Recreate (not RollingUpdate): the config PVC is ReadWriteOnce on Ceph RBD,
   # so the old pod must release it before the new pod can attach -- otherwise
   # node moves deadlock with a Multi-Attach error.
@@ -281,7 +281,7 @@ spec:
       volumes:
         - name: config
           persistentVolumeClaim:
-            claimName: plex-config
+            claimName: plex-config-lh
         - name: media
           persistentVolumeClaim:
             claimName: plex-media
@@ -340,7 +340,7 @@ spec:
           volumes:
             - name: config
               persistentVolumeClaim:
-                claimName: plex-config
+                claimName: plex-config-lh
             - name: config-backup
               persistentVolumeClaim:
                 claimName: plex-config-backup
