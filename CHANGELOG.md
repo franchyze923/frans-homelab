@@ -6,6 +6,26 @@ forward, every change gets an entry here.
 
 ## 2026-12-17
 
+### `mac-m1-worker` retired (6 nodes -> 5); Longhorn on its permanent disks
+- **M1 removed:** with Ceph gone it ran only system pods. Drained,
+  `kubeadm reset`, kubelet disabled, node deleted, VM powered off (not
+  destroyed -- delete it on the Mac when convenient). `boinc-arm`
+  (StatefulSet, Service, M1 prefs override) removed from `boinc.yaml`.
+  Cluster is now 5 nodes on 3 machines: master + gpu box (R720), ryzen
+  control plane + desktop node (Ryzen), M5.
+- **477 GB SSD -> Longhorn:** hot-detached from VM 101
+  (`k8s-cp-old-ryzen-node`) and passed through to VM 100
+  (`ubuntu-26-desktop-node`) as `scsi3`, no VM stopped. ext4 at
+  `/var/lib/longhorn-ssd`, Longhorn disk `ssd-477` (50 GB reserved). The two
+  temporary disks were evicted (all 34 replicas rebuilt onto the SSD, volumes
+  healthy throughout), removed from Longhorn, unmounted, and their virtual
+  disks deleted (120 GB on `local-lvm`, 350 GB on the 4 TB HDD -- both pools
+  back to where they started).
+- **R720:** the master's 150 GB former-OSD virtual disk (`vm-135-disk-0`,
+  `local-lvm`) hot-detached and deleted.
+- Final layout: every volume has one replica on the gpu box's NVMe-backed disk
+  and one on the Ryzen SATA SSD. ~91 GB used per side.
+
 ### Rook-Ceph removed; Longhorn is the default storage class
 Done the same day as the migration (no soak, by choice).
 - `longhorn` is now the default StorageClass (`persistence.defaultClass: true`).
@@ -23,9 +43,7 @@ Done the same day as the migration (no soak, by choice).
 - `ceph-dashboard` Argo CD app and `ceph.franpolignano.com` route removed.
 - Former OSD disks verified blank (no signatures): master `sda` 150 GB,
   `k8s-cp-old-ryzen-node` `sdb` 477 GB (the passed-through SATA SSD), M1 `vdb`
-  150 GB. **Still to do:** hand the 477 GB SSD to `ubuntu-26-desktop-node` as
-  its permanent Longhorn disk (retire the two temporary ones), release the
-  150 GB virtual disk on the R720, remove `mac-m1-worker`.
+  150 GB.
 
 ### Longhorn 1.13.1 installed; storage migration off Rook-Ceph started
 Goal: replace Rook-Ceph (which still needs the Wi-Fi M1 for a mon + OSD) with

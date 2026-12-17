@@ -22,11 +22,10 @@
 # Node placement mirrors media-reencode's hard-won rules: off the gpu box
 # (Plex/Frigate/ollama), off control-planes (untainted prod master starved
 # etcd under an 8-core encode on 2026-07-15). amd64 fleet = desktop-node
-# only (worker-2 retired 2026-12-16, worker-1 2026-12-17). The tainted arm64
-# M1 gets its own single-replica StatefulSet at the bottom (boinc/client has
-# no multi-arch manifest, so the arm64v8 tag needs a separate template).
+# only (worker-2 retired 2026-12-16, worker-1 2026-12-17). The arm64 M1 had its
+# own StatefulSet (boinc-arm) until the M1 left the cluster on 2026-12-17.
 #
-# StatefulSet (not Deployment): each replica keeps its own 5Gi rook-ceph-block
+# StatefulSet (not Deployment): each replica keeps its own 5Gi Longhorn
 # PVC of BOINC state, and stable pod names give the projects stable host
 # identities, so in-progress work units survive restarts and reschedules.
 ---
@@ -68,22 +67,6 @@ data:
       <run_on_batteries>0</run_on_batteries>
       <max_ncpus_pct>25</max_ncpus_pct>
       <cpu_usage_limit>100</cpu_usage_limit>
-      <ram_max_used_busy_pct>20</ram_max_used_busy_pct>
-      <ram_max_used_idle_pct>20</ram_max_used_idle_pct>
-      <disk_max_used_gb>4</disk_max_used_gb>
-      <work_buf_min_days>0.1</work_buf_min_days>
-      <work_buf_additional_days>0.25</work_buf_additional_days>
-    </global_preferences>
-  # mac-m1-worker (6 cores, arm64): 25% already truncates to BOINC's 1-core
-  # floor, so max_ncpus_pct can't go lower. cpu_usage_limit 50 instead
-  # time-slices that single task (BOINC suspends/resumes it in ~1s cycles) to
-  # average ~half a core — added 2026-08-28 to cut the M1's draw further.
-  # Raise back to 100 for a full core.
-  global_prefs_override.mac-m1-worker.xml: |
-    <global_preferences>
-      <run_on_batteries>0</run_on_batteries>
-      <max_ncpus_pct>25</max_ncpus_pct>
-      <cpu_usage_limit>50</cpu_usage_limit>
       <ram_max_used_busy_pct>20</ram_max_used_busy_pct>
       <ram_max_used_idle_pct>20</ram_max_used_idle_pct>
       <disk_max_used_gb>4</disk_max_used_gb>
@@ -262,121 +245,6 @@ spec:
         accessModes:
           - ReadWriteOnce
         storageClassName: longhorn   # was rook-ceph-block until 2026-12-17; data recreated empty
-        resources:
-          requests:
-            storage: 5Gi
----
-# Headless service only to satisfy the arm StatefulSet; nothing dials in.
-apiVersion: v1
-kind: Service
-metadata:
-  name: boinc-arm
-  namespace: boinc
-spec:
-  clusterIP: None
-  selector:
-    app: boinc-arm
----
-# Separate StatefulSet for the tainted arm64 Mac M1 node, following the
-# media-reencode-arm pattern: boinc/client publishes no multi-arch manifest
-# (latest is amd64-only; arm64 lives under the arm64v8 tag), and the M1 only
-# has ~5.3Gi allocatable so it gets a smaller memory envelope. Same ConfigMap,
-# Secret, and yield model as the amd64 fleet; the 50%-cores pref gives it
-# 3 of 6 cores, and 20% host RAM ~= 1.1Gi keeps it well under the 3Gi limit.
-# Einstein@Home serves aarch64 work (BRP4 pulsar search); MilkyWay/Asteroids
-# have no arm64 apps, so their ensure-attach just idles here.
-apiVersion: apps/v1
-kind: StatefulSet
-metadata:
-  name: boinc-arm
-  namespace: boinc
-  labels:
-    app: boinc-arm
-spec:
-  serviceName: boinc-arm
-  # 0 since 2026-12-17: its volume was on Rook-Ceph (removed) and the M1 is
-  # not a Longhorn node; the M1 itself is slated for removal.
-  replicas: 0
-  selector:
-    matchLabels:
-      app: boinc-arm
-  template:
-    metadata:
-      labels:
-        app: boinc-arm
-    spec:
-      priorityClassName: idle-compute
-      terminationGracePeriodSeconds: 120
-      nodeSelector:
-        kubernetes.io/arch: arm64
-      tolerations:
-        - key: arch
-          operator: Equal
-          value: arm64
-          effect: NoSchedule
-      containers:
-        - name: client
-          image: docker.io/boinc/client:arm64v8
-          imagePullPolicy: IfNotPresent
-          resources:
-            requests:
-              cpu: 100m
-              memory: 512Mi
-            limits:
-              memory: 3Gi
-          volumeMounts:
-            - name: boinc-data
-              mountPath: /var/lib/boinc
-        - name: attach
-          image: docker.io/boinc/client:arm64v8
-          imagePullPolicy: IfNotPresent
-          command: ["/bin/sh", "/config/attach.sh"]
-          env:
-            - name: NODE_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: spec.nodeName
-            - name: EINSTEIN_ACCOUNT_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: boinc-secrets
-                  key: EINSTEIN_ACCOUNT_KEY
-                  optional: true
-            - name: MILKYWAY_ACCOUNT_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: boinc-secrets
-                  key: MILKYWAY_ACCOUNT_KEY
-                  optional: true
-            - name: ASTEROIDS_ACCOUNT_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: boinc-secrets
-                  key: ASTEROIDS_ACCOUNT_KEY
-                  optional: true
-          resources:
-            requests:
-              cpu: 10m
-              memory: 32Mi
-            limits:
-              memory: 128Mi
-          volumeMounts:
-            - name: boinc-data
-              mountPath: /var/lib/boinc
-            - name: config
-              mountPath: /config
-              readOnly: true
-      volumes:
-        - name: config
-          configMap:
-            name: boinc-config
-  volumeClaimTemplates:
-    - metadata:
-        name: boinc-data
-      spec:
-        accessModes:
-          - ReadWriteOnce
-        storageClassName: rook-ceph-block
         resources:
           requests:
             storage: 5Gi
