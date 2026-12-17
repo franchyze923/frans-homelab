@@ -52,6 +52,10 @@ spec:
           defaultReplicaCount: 2
           createDefaultDiskLabeledNodes: true
           defaultDataPath: /var/lib/longhorn
+          # Scheduling counts provisioned size, real usage is a fraction of it
+          # (measured 2026-12-17). 300% lets the remaining Ceph volumes fit on
+          # the small temporary Ryzen disk; revisit once the 477 GB SSD is in.
+          storageOverProvisioningPercentage: 300
           # Same placement rules for the pods Longhorn creates itself
           # (instance managers, CSI plugin, engine images).
           systemManagedComponentsNodeSelector: "longhorn:true"
