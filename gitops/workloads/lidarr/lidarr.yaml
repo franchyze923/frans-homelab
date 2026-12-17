@@ -142,7 +142,7 @@ metadata:
   name: lidarr
   namespace: lidarr
 spec:
-  replicas: 0
+  replicas: 1
   selector:
     matchLabels:
       app: lidarr
@@ -192,7 +192,7 @@ spec:
       volumes:
         - name: config
           persistentVolumeClaim:
-            claimName: lidarr-config
+            claimName: lidarr-config-lh
         - name: config-backup
           persistentVolumeClaim:
             claimName: lidarr-config-backup
@@ -272,7 +272,7 @@ spec:
           volumes:
             - name: config
               persistentVolumeClaim:
-                claimName: lidarr-config
+                claimName: lidarr-config-lh
             - name: config-backup
               persistentVolumeClaim:
                 claimName: lidarr-config-backup

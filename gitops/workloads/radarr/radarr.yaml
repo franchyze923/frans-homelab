@@ -141,7 +141,7 @@ metadata:
   name: radarr
   namespace: radarr
 spec:
-  replicas: 0
+  replicas: 1
   selector:
     matchLabels:
       app: radarr
@@ -191,7 +191,7 @@ spec:
       volumes:
         - name: config
           persistentVolumeClaim:
-            claimName: radarr-config
+            claimName: radarr-config-lh
         - name: config-backup
           persistentVolumeClaim:
             claimName: radarr-config-backup
@@ -271,7 +271,7 @@ spec:
           volumes:
             - name: config
               persistentVolumeClaim:
-                claimName: radarr-config
+                claimName: radarr-config-lh
             - name: config-backup
               persistentVolumeClaim:
                 claimName: radarr-config-backup

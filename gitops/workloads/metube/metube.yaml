@@ -107,7 +107,7 @@ metadata:
   name: metube
   namespace: metube
 spec:
-  replicas: 0
+  replicas: 1
   selector:
     matchLabels:
       app: metube
@@ -159,7 +159,7 @@ spec:
       volumes:
         - name: config
           persistentVolumeClaim:
-            claimName: metube-config
+            claimName: metube-config-lh
         - name: config-backup
           persistentVolumeClaim:
             claimName: metube-config-backup
@@ -231,7 +231,7 @@ spec:
           volumes:
             - name: config
               persistentVolumeClaim:
-                claimName: metube-config
+                claimName: metube-config-lh
             - name: config-backup
               persistentVolumeClaim:
                 claimName: metube-config-backup

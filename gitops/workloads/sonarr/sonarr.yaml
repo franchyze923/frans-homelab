@@ -141,7 +141,7 @@ metadata:
   name: sonarr
   namespace: sonarr
 spec:
-  replicas: 0
+  replicas: 1
   # Recreate, not RollingUpdate: single replica on an RWO Ceph volume (and, for
   # ollama, the single GPU). A rolling update starts the new pod before the old
   # one stops, and if it lands on another node it deadlocks on Multi-Attach.
@@ -194,7 +194,7 @@ spec:
       volumes:
         - name: config
           persistentVolumeClaim:
-            claimName: sonarr-config
+            claimName: sonarr-config-lh
         - name: config-backup
           persistentVolumeClaim:
             claimName: sonarr-config-backup
@@ -274,7 +274,7 @@ spec:
           volumes:
             - name: config
               persistentVolumeClaim:
-                claimName: sonarr-config
+                claimName: sonarr-config-lh
             - name: config-backup
               persistentVolumeClaim:
                 claimName: sonarr-config-backup

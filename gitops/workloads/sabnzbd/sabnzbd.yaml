@@ -107,7 +107,7 @@ metadata:
   name: sabnzbd
   namespace: sabnzbd
 spec:
-  replicas: 0
+  replicas: 1
   # Recreate: config PVC is ReadWriteOnce, so RollingUpdate deadlocks with a
   # Multi-Attach error (old pod holds the volume) when the pod is replaced.
   strategy:
@@ -157,7 +157,7 @@ spec:
       volumes:
         - name: config
           persistentVolumeClaim:
-            claimName: sabnzbd-config
+            claimName: sabnzbd-config-lh
         - name: config-backup
           persistentVolumeClaim:
             claimName: sabnzbd-config-backup
@@ -234,7 +234,7 @@ spec:
           volumes:
             - name: config
               persistentVolumeClaim:
-                claimName: sabnzbd-config
+                claimName: sabnzbd-config-lh
             - name: config-backup
               persistentVolumeClaim:
                 claimName: sabnzbd-config-backup

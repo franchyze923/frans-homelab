@@ -37,7 +37,13 @@ Longhorn, then retire the M1. Longhorn runs **alongside** Ceph;
 - **Gotcha:** files written on the old Rocky workers carry SELinux labels the
   Ubuntu nodes refuse to set; the script skips `security.selinux`.
 - **Migrated so far:** `python-demo-pvc` (counter 101 -> 102 across the move),
-  `heimdall-config`. 35 Ceph PVCs to go.
+  `heimdall-config`; then batch 1 (small config volumes): `sonarr`, `radarr`,
+  `lidarr`, `sabnzbd`, `tautulli`, `overseerr`, `metube`, `hamclock` (the
+  first volume attached on the M5, i.e. over the network). 27 Ceph PVCs to go.
+- **Overseerr backup fixed on the way:** it had never succeeded -- its NFS
+  folder (`k8s-pvs/overseerr` on Unraid) was root-owned `755`, so the
+  root-squashed job got "Permission denied". `chmod 777` to match the other
+  apps' folders; first backup taken before the move.
 
 ### `k8s-cluster-prod-worker-1` retired (7 nodes -> 6)
 It shared the R720 with `ubuntu24-gpu-box`, so it added no hardware

@@ -75,7 +75,7 @@ metadata:
   labels:
     app: tautulli
 spec:
-  replicas: 0
+  replicas: 1
   selector:
     matchLabels:
       app: tautulli
@@ -122,7 +122,7 @@ spec:
       volumes:
         - name: config
           persistentVolumeClaim:
-            claimName: tautulli-config
+            claimName: tautulli-config-lh
         - name: config-backup
           persistentVolumeClaim:
             claimName: tautulli-config-backup
@@ -195,7 +195,7 @@ spec:
           volumes:
             - name: config
               persistentVolumeClaim:
-                claimName: tautulli-config
+                claimName: tautulli-config-lh
             - name: config-backup
               persistentVolumeClaim:
                 claimName: tautulli-config-backup

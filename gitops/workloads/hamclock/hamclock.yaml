@@ -48,7 +48,7 @@ metadata:
   labels:
     app: hamclock
 spec:
-  replicas: 0
+  replicas: 1
   # Recreate: RWO PVC, avoid Multi-Attach on reschedule
   strategy:
     type: Recreate
@@ -131,7 +131,7 @@ spec:
       volumes:
         - name: config
           persistentVolumeClaim:
-            claimName: hamclock-config
+            claimName: hamclock-config-lh
 ---
 apiVersion: v1
 kind: Service

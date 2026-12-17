@@ -75,7 +75,7 @@ metadata:
   labels:
     app: overseerr
 spec:
-  replicas: 0
+  replicas: 1
   selector:
     matchLabels:
       app: overseerr
@@ -127,7 +127,7 @@ spec:
       volumes:
         - name: config
           persistentVolumeClaim:
-            claimName: overseerr-config
+            claimName: overseerr-config-lh
         - name: config-backup
           persistentVolumeClaim:
             claimName: overseerr-config-backup
@@ -200,7 +200,7 @@ spec:
           volumes:
             - name: config
               persistentVolumeClaim:
-                claimName: overseerr-config
+                claimName: overseerr-config-lh
             - name: config-backup
               persistentVolumeClaim:
                 claimName: overseerr-config-backup
