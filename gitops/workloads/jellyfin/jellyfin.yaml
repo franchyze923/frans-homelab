@@ -183,7 +183,7 @@ metadata:
   labels:
     app: jellyfin
 spec:
-  replicas: 0
+  replicas: 1
   # Recreate: config PVC is ReadWriteOnce, so RollingUpdate deadlocks with a
   # Multi-Attach error (old pod holds the volume) when the pod is replaced.
   strategy:
@@ -240,7 +240,7 @@ spec:
       volumes:
         - name: config
           persistentVolumeClaim:
-            claimName: jellyfin-config
+            claimName: jellyfin-config-lh
         - name: config-backup
           persistentVolumeClaim:
             claimName: jellyfin-config-backup
@@ -322,7 +322,7 @@ spec:
           volumes:
             - name: config
               persistentVolumeClaim:
-                claimName: jellyfin-config
+                claimName: jellyfin-config-lh
             - name: config-backup
               persistentVolumeClaim:
                 claimName: jellyfin-config-backup

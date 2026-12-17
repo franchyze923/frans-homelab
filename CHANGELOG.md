@@ -44,8 +44,27 @@ Longhorn, then retire the M1. Longhorn runs **alongside** Ceph;
   `grafana`, `forgejo`, `gitea`, `navidrome`, `open-webui` (data only;
   `ollama-models` still on Ceph), `wavelog` (files + MariaDB, copied cold),
   `family-tree`, `gift-list`, `networth`, `steps-dashboard`,
-  `weight-dashboard`. All copies verified with 0 differences. 13 Ceph PVCs
-  to go (4 of them BOINC, which will be recreated empty).
+  `weight-dashboard`. All copies verified with 0 differences.
+- **Batch 3 (the bigger ones, ~31 GB real data):** `plex-config` (15 GB,
+  202k files), `jellyfin-config` (9 GB), `geoserver-data`, `postgis-data`,
+  `immich-postgres` + `immich-model-cache`, `elasticsearch-pvc`,
+  `ollama-models`; all verified with 0 differences. BOINC's amd64 volume was
+  recreated empty on Longhorn instead of copied (delete the StatefulSet + PVC
+  *after* Argo CD has the new revision, or it recreates them from the old
+  template). Longhorn `storageOverProvisioningPercentage` raised to 300 so
+  these fit the small temporary Ryzen disk (scheduling counts provisioned
+  size; real usage is a fraction).
+- **Lessons from batch 3:** reading from Ceph was the bottleneck (~7-13 MB/s;
+  Plex took 20 min to copy and ~25 min to checksum), so run the copy jobs in
+  parallel and bring each app back as soon as its own volume verifies. Immich:
+  the `immich-library-bootstrap` PostSync hook needs the server, so a sync
+  that scales Immich to 0 never finishes -- remove the app's `operation` and
+  delete the hook Job before the next sync can apply.
+- **UI:** https://longhorn.franpolignano.com (chart's built-in HTTPRoute on
+  `main-gateway`; LAN-only, and the UI itself has **no login**).
+- **Still on Ceph:** `immich-data` (300 GB provisioned, ~45 GB real; needs
+  more Ryzen-side space than the temporary disk has), `boinc-arm` on the M1
+  (goes away with the M1), and the orphaned `boinc-data-boinc-1/2`.
 - **Overseerr backup fixed on the way:** it had never succeeded -- its NFS
   folder (`k8s-pvs/overseerr` on Unraid) was root-owned `755`, so the
   root-squashed job got "Permission denied". `chmod 777` to match the other
