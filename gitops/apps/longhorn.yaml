@@ -63,6 +63,15 @@ spec:
           allowCollectingLonghornUsageMetrics: false
         longhornUI:
           replicas: 1
+        # UI at https://longhorn.franpolignano.com via the shared (LAN-only)
+        # Cilium gateway. NOTE: the Longhorn UI has no login of its own.
+        httproute:
+          enabled: true
+          parentRefs:
+            - name: main-gateway
+              namespace: gateway-system
+          hostnames:
+            - longhorn.franpolignano.com
         longhornGlobalManager:
           replicas: 2
   destination:
