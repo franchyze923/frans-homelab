@@ -6,6 +6,27 @@ forward, every change gets an entry here.
 
 ## 2026-12-17
 
+### Rook-Ceph removed; Longhorn is the default storage class
+Done the same day as the migration (no soak, by choice).
+- `longhorn` is now the default StorageClass (`persistence.defaultClass: true`).
+- The 33 Ceph PVCs kept as rollback were dropped from the manifests and pruned
+  by Argo CD; the three leftover BOINC PVCs were deleted by hand. `boinc-arm`
+  (M1) is scaled to 0 -- its volume was on Ceph and the M1 is not a Longhorn
+  node. Gotcha: `Completed` pods (last night's backup jobs, the copy jobs)
+  still hold PVC protection, so those PVCs sat in `Terminating` until the
+  finished Jobs were deleted.
+- Teardown order: StorageClass -> `CephObjectStoreUser`/`CephObjectStore`
+  (`my-store`, never used) -> `CephBlockPool` -> `CephCluster` with
+  `cleanupPolicy.confirmation: yes-really-destroy-data` (cleanup jobs ran on
+  all four nodes) -> operator, `rook-ceph` namespace, 19 CRDs, cluster RBAC,
+  `ceph-mon` node labels, `/var/lib/rook` on every node.
+- `ceph-dashboard` Argo CD app and `ceph.franpolignano.com` route removed.
+- Former OSD disks verified blank (no signatures): master `sda` 150 GB,
+  `k8s-cp-old-ryzen-node` `sdb` 477 GB (the passed-through SATA SSD), M1 `vdb`
+  150 GB. **Still to do:** hand the 477 GB SSD to `ubuntu-26-desktop-node` as
+  its permanent Longhorn disk (retire the two temporary ones), release the
+  150 GB virtual disk on the R720, remove `mac-m1-worker`.
+
 ### Longhorn 1.13.1 installed; storage migration off Rook-Ceph started
 Goal: replace Rook-Ceph (which still needs the Wi-Fi M1 for a mon + OSD) with
 Longhorn, then retire the M1. Longhorn runs **alongside** Ceph;

@@ -49,9 +49,11 @@ To deploy: edit/add manifests, commit, push. Argo syncs within a few minutes
     (AMD-V) disabled in BIOS** even though the `svm` CPU flag shows — enable
     *SVM Mode* (Settings→Miscellaneous) or `kvm_amd` won't load and no VM starts.
 - **Cilium** CNI (no kube-proxy); **Cilium Gateway API** for ingress + LB IPAM.
-- **Rook-Ceph** for block storage (`rook-ceph-block` / RBD) — 3 OSDs (one per
-  R720 node, on the NVMe), `size=2` replication, ~210 GiB usable. Manually
-  managed (not in Git); dashboard at `ceph.franpolignano.com`.
+- **Longhorn** for block storage (`longhorn`, default class) since 2026-12-17,
+  replacing Rook-Ceph. 2 replicas, one per physical machine: data disks on
+  `ubuntu24-gpu-box` (R720) and `ubuntu-26-desktop-node` (Ryzen); the M5
+  attaches volumes but stores none. In Git (`apps/longhorn.yaml`); UI at
+  `longhorn.franpolignano.com`.
 - **Unraid** NAS (`192.168.40.116`) over NFS for media + config backups — below.
 
 ## NAS / Unraid storage (`192.168.40.116`)
