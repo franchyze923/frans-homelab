@@ -74,7 +74,7 @@ metadata:
   name: vaultwarden
   namespace: vaultwarden
 spec:
-  replicas: 0
+  replicas: 1
   strategy:
     type: Recreate
   selector:
@@ -159,7 +159,7 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: vaultwarden-data
+            claimName: vaultwarden-data-lh
         - name: data-backup
           persistentVolumeClaim:
             claimName: vaultwarden-data-backup
@@ -211,7 +211,7 @@ spec:
           volumes:
             - name: data
               persistentVolumeClaim:
-                claimName: vaultwarden-data
+                claimName: vaultwarden-data-lh
             - name: data-backup
               persistentVolumeClaim:
                 claimName: vaultwarden-data-backup

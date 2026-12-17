@@ -252,7 +252,7 @@ metadata:
   name: navidrome
   namespace: music
 spec:
-  replicas: 0
+  replicas: 1
   strategy:
     type: Recreate
   selector:
@@ -304,7 +304,7 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: navidrome-data
+            claimName: navidrome-data-lh
         - name: data-backup
           persistentVolumeClaim:
             claimName: navidrome-data-backup
@@ -453,7 +453,7 @@ spec:
           volumes:
             - name: data
               persistentVolumeClaim:
-                claimName: navidrome-data
+                claimName: navidrome-data-lh
             - name: data-backup
               persistentVolumeClaim:
                 claimName: navidrome-data-backup

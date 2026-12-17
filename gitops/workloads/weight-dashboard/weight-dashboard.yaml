@@ -42,7 +42,7 @@ metadata:
   labels:
     app: weight-dashboard
 spec:
-  replicas: 0
+  replicas: 1
   # Recreate: token PVC is ReadWriteOnce. Also avoids two instances ever
   # refreshing the same (rotating) Withings refresh token at once.
   strategy:
@@ -103,7 +103,7 @@ spec:
       volumes:
         - name: tokens
           persistentVolumeClaim:
-            claimName: weight-dashboard-tokens
+            claimName: weight-dashboard-tokens-lh
 ---
 apiVersion: v1
 kind: Service

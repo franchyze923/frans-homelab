@@ -42,7 +42,7 @@ metadata:
   labels:
     app: steps-dashboard
 spec:
-  replicas: 0
+  replicas: 1
   # Recreate: data PVC is ReadWriteOnce, SQLite wants a single writer, and two
   # instances must never refresh the same Garmin token store at once.
   strategy:
@@ -107,7 +107,7 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: steps-dashboard-data
+            claimName: steps-dashboard-data-lh
 ---
 apiVersion: v1
 kind: Service

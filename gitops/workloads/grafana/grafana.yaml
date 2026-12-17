@@ -1369,7 +1369,7 @@ metadata:
   name: grafana
   namespace: monitoring
 spec:
-  replicas: 0
+  replicas: 1
   selector:
     matchLabels:
       app: grafana
@@ -1492,7 +1492,7 @@ spec:
             name: grafana-dashboards
         - name: storage
           persistentVolumeClaim:
-            claimName: grafana-pvc
+            claimName: grafana-pvc-lh
         - name: storage-backup
           persistentVolumeClaim:
             claimName: grafana-storage-backup
@@ -1570,7 +1570,7 @@ spec:
           volumes:
             - name: storage
               persistentVolumeClaim:
-                claimName: grafana-pvc
+                claimName: grafana-pvc-lh
             - name: storage-backup
               persistentVolumeClaim:
                 claimName: grafana-storage-backup

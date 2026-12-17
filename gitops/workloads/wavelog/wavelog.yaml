@@ -78,7 +78,7 @@ metadata:
   labels:
     app: wavelog-db
 spec:
-  replicas: 0
+  replicas: 1
   # Recreate: RWO PVC, avoid Multi-Attach on reschedule
   strategy:
     type: Recreate
@@ -167,7 +167,7 @@ spec:
       volumes:
         - name: db-data
           persistentVolumeClaim:
-            claimName: wavelog-db-data
+            claimName: wavelog-db-data-lh
 ---
 apiVersion: v1
 kind: Service
@@ -194,7 +194,7 @@ metadata:
   labels:
     app: wavelog
 spec:
-  replicas: 0
+  replicas: 1
   # Recreate: RWO PVC, avoid Multi-Attach on reschedule
   strategy:
     type: Recreate
@@ -287,7 +287,7 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: wavelog-data
+            claimName: wavelog-data-lh
 ---
 apiVersion: v1
 kind: Service

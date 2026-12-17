@@ -69,7 +69,7 @@ metadata:
   name: gitea
   namespace: gitea
 spec:
-  replicas: 0
+  replicas: 1
   # Recreate: data PVC is ReadWriteOnce and sqlite wants a single writer.
   strategy:
     type: Recreate
@@ -106,7 +106,7 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: gitea-data
+            claimName: gitea-data-lh
 ---
 # Nightly backup of /data (repos, sqlite DB, app.ini) to the NAS
 apiVersion: batch/v1
@@ -146,7 +146,7 @@ spec:
           volumes:
             - name: data
               persistentVolumeClaim:
-                claimName: gitea-data
+                claimName: gitea-data-lh
             - name: data-backup
               persistentVolumeClaim:
                 claimName: gitea-data-backup

@@ -41,7 +41,7 @@ metadata:
   labels:
     app: networth
 spec:
-  replicas: 0
+  replicas: 1
   # Recreate: data PVC is ReadWriteOnce and SQLite wants a single writer.
   strategy:
     type: Recreate
@@ -96,7 +96,7 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: networth-data
+            claimName: networth-data-lh
         - name: seed
           secret:
             secretName: networth-seed

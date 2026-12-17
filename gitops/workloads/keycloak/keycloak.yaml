@@ -76,7 +76,7 @@ metadata:
   name: keycloak
   namespace: keycloak
 spec:
-  replicas: 0
+  replicas: 1
   selector:
     matchLabels:
       app: keycloak
@@ -175,7 +175,7 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: keycloak-data
+            claimName: keycloak-data-lh
         - name: data-backup
           persistentVolumeClaim:
             claimName: keycloak-data-backup
@@ -254,7 +254,7 @@ spec:
           volumes:
             - name: data
               persistentVolumeClaim:
-                claimName: keycloak-data
+                claimName: keycloak-data-lh
             - name: data-backup
               persistentVolumeClaim:
                 claimName: keycloak-data-backup

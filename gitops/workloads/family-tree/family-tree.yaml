@@ -41,7 +41,7 @@ metadata:
   labels:
     app: family-tree
 spec:
-  replicas: 0
+  replicas: 1
   # Recreate: data PVC is ReadWriteOnce and SQLite wants a single writer.
   strategy:
     type: Recreate
@@ -88,7 +88,7 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: family-tree-data
+            claimName: family-tree-data-lh
 ---
 apiVersion: v1
 kind: Service

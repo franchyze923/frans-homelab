@@ -39,7 +39,13 @@ Longhorn, then retire the M1. Longhorn runs **alongside** Ceph;
 - **Migrated so far:** `python-demo-pvc` (counter 101 -> 102 across the move),
   `heimdall-config`; then batch 1 (small config volumes): `sonarr`, `radarr`,
   `lidarr`, `sabnzbd`, `tautulli`, `overseerr`, `metube`, `hamclock` (the
-  first volume attached on the M5, i.e. over the network). 27 Ceph PVCs to go.
+  first volume attached on the M5, i.e. over the network); then batch 2
+  (apps with their own data, 14 volumes): `vaultwarden`, `keycloak`,
+  `grafana`, `forgejo`, `gitea`, `navidrome`, `open-webui` (data only;
+  `ollama-models` still on Ceph), `wavelog` (files + MariaDB, copied cold),
+  `family-tree`, `gift-list`, `networth`, `steps-dashboard`,
+  `weight-dashboard`. All copies verified with 0 differences. 13 Ceph PVCs
+  to go (4 of them BOINC, which will be recreated empty).
 - **Overseerr backup fixed on the way:** it had never succeeded -- its NFS
   folder (`k8s-pvs/overseerr` on Unraid) was root-owned `755`, so the
   root-squashed job got "Permission denied". `chmod 777` to match the other
