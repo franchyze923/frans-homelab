@@ -5,21 +5,7 @@ metadata:
 ---
 # Config uses Ceph RBD for fast SQLite performance (NFS causes database locking issues)
 # Backed up to NFS periodically via CronJob, restored on fresh deploys via init container
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: plex-config
-  namespace: plex
-spec:
-  accessModes:
-    - ReadWriteOnce
-  storageClassName: rook-ceph-block
-  resources:
-    requests:
-      storage: 40Gi
----
-# Longhorn replacement for the Ceph PVC above (storage migration, 2026-12-17).
-# The Ceph PVC is kept, unused, as the rollback until Ceph is torn down.
+# On Longhorn since 2026-12-17 (migrated from Rook-Ceph; `-lh` suffix dates from then).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

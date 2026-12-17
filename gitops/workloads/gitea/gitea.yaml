@@ -6,21 +6,7 @@ metadata:
 # Repos + sqlite DB + app.ini. Ceph RBD -- was a hostPath before 2026-07-07,
 # which silently reset Gitea (install state included) every time the pod
 # landed on a different node.
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: gitea-data
-  namespace: gitea
-spec:
-  accessModes:
-    - ReadWriteOnce
-  storageClassName: rook-ceph-block
-  resources:
-    requests:
-      storage: 5Gi
----
-# Longhorn replacement for the Ceph PVC above (storage migration, 2026-12-17).
-# The Ceph PVC is kept, unused, as the rollback until Ceph is torn down.
+# On Longhorn since 2026-12-17 (migrated from Rook-Ceph; `-lh` suffix dates from then).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

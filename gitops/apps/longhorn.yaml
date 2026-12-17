@@ -1,4 +1,4 @@
-# Longhorn block storage (replacing Rook-Ceph; migration started 2026-12-17).
+# Longhorn block storage (replaced Rook-Ceph on 2026-12-17).
 #
 # Layout: data lives on a dedicated disk mounted at /var/lib/longhorn on
 # exactly two nodes, one per physical machine -- ubuntu24-gpu-box (R720) and
@@ -44,8 +44,8 @@ spec:
               operator: Exists
               effect: NoSchedule
         persistence:
-          # rook-ceph-block stays the default class until the migration is done.
-          defaultClass: false
+          # Default class since 2026-12-17 (Rook-Ceph removed).
+          defaultClass: true
           defaultClassReplicaCount: 2
           reclaimPolicy: Retain
         defaultSettings:

@@ -4,23 +4,7 @@ metadata:
   name: jellyfin
 ---
 # Config on Ceph RBD for reliability (no stale NFS handles)
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: jellyfin-config
-  namespace: jellyfin
-spec:
-  accessModes:
-    - ReadWriteOnce
-  storageClassName: rook-ceph-block
-  resources:
-    requests:
-      # Raised 10 -> 25Gi (2026-07-21): metadata cache alone was 8.4G of the
-      # 10Gi, essentially full. rook-ceph-block supports online expansion.
-      storage: 25Gi
----
-# Longhorn replacement for the Ceph PVC above (storage migration, 2026-12-17).
-# The Ceph PVC is kept, unused, as the rollback until Ceph is torn down.
+# On Longhorn since 2026-12-17 (migrated from Rook-Ceph; `-lh` suffix dates from then).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

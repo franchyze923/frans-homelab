@@ -17,22 +17,7 @@ data:
 # PVC: persistent storage backed by Ceph. Unlike the emptyDir, the data
 # here survives pod deletion/rescheduling -- that's what makes the
 # persistent counter keep climbing.
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: python-demo-pvc
-  namespace: python-demo
-spec:
-  accessModes:
-    - ReadWriteOnce
-  storageClassName: rook-ceph-block
-  resources:
-    requests:
-      storage: 1Gi
----
-# Longhorn replacement for the Ceph PVC above (storage migration pilot,
-# 2026-12-17). The Ceph PVC is kept, unused, as the rollback until Ceph is
-# torn down.
+# On Longhorn since 2026-12-17 (migrated from Rook-Ceph; `-lh` suffix dates from then).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

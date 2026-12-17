@@ -294,7 +294,9 @@ metadata:
     app: boinc-arm
 spec:
   serviceName: boinc-arm
-  replicas: 1
+  # 0 since 2026-12-17: its volume was on Rook-Ceph (removed) and the M1 is
+  # not a Longhorn node; the M1 itself is slated for removal.
+  replicas: 0
   selector:
     matchLabels:
       app: boinc-arm

@@ -9,20 +9,7 @@ metadata:
 #     (thumbnails, encoded-video, profile, upload staging) -- fast, small.
 #   - NFS (dynamic): the original photos/videos at /data/library -- the bulk.
 # ---------------------------------------------------------------------------
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: immich-postgres
-  namespace: immich
-spec:
-  accessModes: [ReadWriteOnce]
-  storageClassName: rook-ceph-block
-  resources:
-    requests:
-      storage: 10Gi
----
-# Longhorn replacement for the Ceph PVC above (storage migration, 2026-12-17).
-# The Ceph PVC is kept, unused, as the rollback until Ceph is torn down.
+# On Longhorn since 2026-12-17 (migrated from Rook-Ceph; `-lh` suffix dates from then).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -35,20 +22,7 @@ spec:
     requests:
       storage: 10Gi
 ---
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: immich-model-cache
-  namespace: immich
-spec:
-  accessModes: [ReadWriteOnce]
-  storageClassName: rook-ceph-block
-  resources:
-    requests:
-      storage: 10Gi
----
-# Longhorn replacement for the Ceph PVC above (storage migration, 2026-12-17).
-# The Ceph PVC is kept, unused, as the rollback until Ceph is torn down.
+# On Longhorn since 2026-12-17 (migrated from Rook-Ceph; `-lh` suffix dates from then).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -62,22 +36,7 @@ spec:
       storage: 10Gi
 ---
 # Derivatives + config on Ceph (thumbs, encoded-video, profile, upload, backups).
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: immich-data
-  namespace: immich
-spec:
-  accessModes: [ReadWriteOnce]
-  storageClassName: rook-ceph-block
-  resources:
-    requests:
-      storage: 300Gi
----
-# Longhorn replacement for the Ceph PVC above (storage migration, 2026-12-17).
-# Its Ryzen-side replica sits on a TEMPORARY disk on the 4 TB HDD
-# (/var/lib/longhorn-hdd on desktop-node) until Ceph frees the 477 GB SSD.
-# The Ceph PVC is kept, unused, as the rollback until Ceph is torn down.
+# On Longhorn since 2026-12-17 (migrated from Rook-Ceph; `-lh` suffix dates from then).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
