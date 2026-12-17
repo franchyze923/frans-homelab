@@ -261,7 +261,7 @@ spec:
       spec:
         accessModes:
           - ReadWriteOnce
-        storageClassName: rook-ceph-block
+        storageClassName: longhorn   # was rook-ceph-block until 2026-12-17; data recreated empty
         resources:
           requests:
             storage: 5Gi
