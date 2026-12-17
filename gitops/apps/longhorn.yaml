@@ -1,0 +1,78 @@
+# Longhorn block storage (replacing Rook-Ceph; migration started 2026-12-17).
+#
+# Layout: data lives on a dedicated disk mounted at /var/lib/longhorn on
+# exactly two nodes, one per physical machine -- ubuntu24-gpu-box (R720) and
+# ubuntu-26-desktop-node (Ryzen). 2 replicas with hard node anti-affinity =
+# one copy on each machine. mac-m5-worker runs the Longhorn agents so its pods
+# can attach volumes over the network, but holds no data. The other
+# control-plane VMs and the M1 run nothing.
+#
+# Node labels (set by hand, not in Git):
+#   longhorn=true                               gpu-box, desktop-node, m5
+#   node.longhorn.io/create-default-disk=true   gpu-box, desktop-node
+#
+# Node prep (also by hand): open-iscsi + iscsid enabled, iscsi_tcp loaded,
+# nfs-common, and /etc/multipath/conf.d/longhorn.conf blacklisting sd* so
+# multipathd doesn't grab Longhorn's iSCSI devices.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: longhorn
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://charts.longhorn.io
+    chart: longhorn
+    targetRevision: 1.13.1
+    helm:
+      values: |
+        # Argo CD can't run the helm pre-upgrade hook job (per Longhorn docs).
+        preUpgradeChecker:
+          jobEnabled: false
+        global:
+          nodeSelector:
+            longhorn: "true"
+          tolerations:
+            - key: arch
+              operator: Equal
+              value: arm64
+              effect: NoSchedule
+            - key: node-role.kubernetes.io/control-plane
+              operator: Exists
+              effect: NoSchedule
+        persistence:
+          # rook-ceph-block stays the default class until the migration is done.
+          defaultClass: false
+          defaultClassReplicaCount: 2
+          reclaimPolicy: Retain
+        defaultSettings:
+          defaultReplicaCount: 2
+          createDefaultDiskLabeledNodes: true
+          defaultDataPath: /var/lib/longhorn
+          # Same placement rules for the pods Longhorn creates itself
+          # (instance managers, CSI plugin, engine images).
+          systemManagedComponentsNodeSelector: "longhorn:true"
+          taintToleration: "arch=arm64:NoSchedule;node-role.kubernetes.io/control-plane:NoSchedule"
+          allowCollectingLonghornUsageMetrics: false
+        longhornUI:
+          replicas: 1
+        longhornGlobalManager:
+          replicas: 2
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: longhorn-system
+  ignoreDifferences:
+    - group: apiextensions.k8s.io
+      kind: CustomResourceDefinition
+      jsonPointers:
+        - /spec/preserveUnknownFields
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
