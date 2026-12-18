@@ -1,0 +1,186 @@
+# Two ways to look at the fitness database, on trial side by side:
+#   pgweb    - table browser + SQL box      https://pgweb.franpolignano.com
+#   Metabase - charts, dashboards, maps     https://metabase.franpolignano.com
+#
+# Both read the data as fitness_ro, a SELECT-only login that cannot see
+# sync_state (it holds the cached Garmin session token). Out-of-band, not in
+# git:
+#   - role fitness_ro + Secret fitness-viewer (PGUSER, PGPASSWORD, DATABASE_URL)
+#   - role/database "metabase" on the same server (Metabase's own settings,
+#     questions and dashboards) + Secret metabase-db (MB_DB_PASS). That
+#     database is NOT in the nightly fitness dump.
+# See README.md for the SQL that creates them.
+#
+# pgweb has no login of its own: like the other apps it is only reachable
+# from the LAN, and it is locked to the one read-only connection.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pgweb
+  namespace: fitness
+  labels:
+    app: pgweb
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pgweb
+  template:
+    metadata:
+      labels:
+        app: pgweb
+    spec:
+      containers:
+        - name: pgweb
+          image: docker.io/sosedoff/pgweb:0.17.0
+          args:
+            - --bind=0.0.0.0
+            - --listen=8081
+            - --lock-session
+            - --readonly
+          env:
+            - name: PGWEB_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: fitness-viewer
+                  key: DATABASE_URL
+          ports:
+            - containerPort: 8081
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "32Mi"
+              cpu: "20m"
+            limits:
+              memory: "256Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pgweb
+  namespace: fitness
+spec:
+  selector:
+    app: pgweb
+  ports:
+    - port: 8081
+      targetPort: http
+      name: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: pgweb
+  namespace: fitness
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: gateway-system
+  hostnames:
+    - pgweb.franpolignano.com
+  rules:
+    - backendRefs:
+        - name: pgweb
+          port: 8081
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: metabase
+  namespace: fitness
+  labels:
+    app: metabase
+spec:
+  replicas: 1
+  # Recreate: two versions must never migrate the settings database at once.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: metabase
+  template:
+    metadata:
+      labels:
+        app: metabase
+    spec:
+      containers:
+        - name: metabase
+          image: docker.io/metabase/metabase:v0.65.10
+          env:
+            # Metabase's own application database (not the fitness data).
+            - name: MB_DB_TYPE
+              value: postgres
+            - name: MB_DB_HOST
+              value: fitness-db
+            - name: MB_DB_PORT
+              value: "5432"
+            - name: MB_DB_DBNAME
+              value: metabase
+            - name: MB_DB_USER
+              value: metabase
+            - name: MB_DB_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: metabase-db
+                  key: MB_DB_PASS
+            - name: MB_SITE_URL
+              value: https://metabase.franpolignano.com
+            - name: JAVA_TIMEZONE
+              value: America/New_York
+            - name: JAVA_OPTS
+              value: "-Xmx1g"
+          ports:
+            - containerPort: 3000
+              name: http
+          # First start runs its migrations: can take a few minutes.
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 15
+          resources:
+            requests:
+              memory: "1Gi"
+              cpu: "100m"
+            limits:
+              memory: "2Gi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: metabase
+  namespace: fitness
+spec:
+  selector:
+    app: metabase
+  ports:
+    - port: 3000
+      targetPort: http
+      name: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: metabase
+  namespace: fitness
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: gateway-system
+  hostnames:
+    - metabase.franpolignano.com
+  rules:
+    - backendRefs:
+        - name: metabase
+          port: 3000

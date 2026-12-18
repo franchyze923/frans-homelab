@@ -33,6 +33,31 @@ kubectl -n fitness exec -it deploy/fitness-db -- psql -U fitness -d fitness
   Settings > Personal API token. It expires; replace it with
   `kubectl -n fitness create secret generic garmin-api --from-literal=GARMIN_API_KEY='...' --dry-run=client -o yaml | kubectl apply -f -`
 
+## Viewers (`viewers.yaml`)
+
+- pgweb — https://pgweb.franpolignano.com — browse tables, run SQL, export
+  CSV. No login; read-only.
+- Metabase — https://metabase.franpolignano.com — charts and dashboards. Its
+  own admin account is created in the first-run wizard. Connect it to the
+  data with: PostgreSQL, host `fitness-db`, port `5432`, database `fitness`,
+  user `fitness_ro`, password from Secret `fitness-viewer`.
+
+Both use the read-only login. To recreate it and Metabase's settings
+database after a rebuild (then put the passwords in the Secrets
+`fitness-viewer` and `metabase-db`):
+
+```sql
+CREATE ROLE fitness_ro LOGIN PASSWORD '...';
+GRANT CONNECT ON DATABASE fitness TO fitness_ro;
+GRANT USAGE ON SCHEMA public TO fitness_ro;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO fitness_ro;
+ALTER DEFAULT PRIVILEGES FOR ROLE fitness IN SCHEMA public GRANT SELECT ON TABLES TO fitness_ro;
+REVOKE SELECT ON sync_state FROM fitness_ro;
+ALTER ROLE fitness_ro SET default_transaction_read_only = on;
+CREATE ROLE metabase LOGIN PASSWORD '...';
+CREATE DATABASE metabase OWNER metabase;
+```
+
 ## Tables
 
 Every row carries `source` (`garmin` today) so other devices and apps can be
