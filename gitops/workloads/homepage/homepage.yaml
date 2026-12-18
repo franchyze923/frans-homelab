@@ -405,6 +405,14 @@ data:
             href: http://192.168.40.240/ui/dashboard
             icon: truenas-scale
             description: NAS
+            # https on purpose: TrueNAS 25.x revokes an API key that is ever sent
+            # over plain http. Key is in homepage-secrets.
+            widget:
+              type: truenas
+              url: https://192.168.40.240
+              key: "{{HOMEPAGE_VAR_TRUENAS_KEY}}"
+              enablePools: true
+              nasType: scale
         - UniFi:
             href: https://192.168.40.1/
             icon: unifi
