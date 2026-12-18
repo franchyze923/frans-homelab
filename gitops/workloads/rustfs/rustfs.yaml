@@ -149,7 +149,8 @@ spec:
         - name: rustfs
           port: 9000
 ---
-# Web console.
+# Web console: the UI is at /rustfs/console/ (a bare "/" answers 403). Do not
+# redirect "/": the console calls the S3/STS API on "/" of this same host.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -162,27 +163,6 @@ spec:
   hostnames:
     - rustfs.franpolignano.com
   rules:
-    # The console is served under /rustfs/console/; a bare "/" on the console
-    # port answers 403 AccessDenied, so send browser page loads to the UI.
-    # Only requests that ask for HTML: the console itself calls the S3/STS API
-    # on "/" of this host (POST / to sign in, GET / to list buckets), and a
-    # redirect breaks those.
-    - matches:
-        - path:
-            type: Exact
-            value: /
-          method: GET
-          headers:
-            - name: Accept
-              type: RegularExpression
-              value: ".*text/html.*"
-      filters:
-        - type: RequestRedirect
-          requestRedirect:
-            path:
-              type: ReplaceFullPath
-              replaceFullPath: /rustfs/console/
-            statusCode: 302
     - backendRefs:
         - name: rustfs
           port: 9001

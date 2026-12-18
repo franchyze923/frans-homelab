@@ -6,8 +6,8 @@ Longhorn volume underneath (2 replicas, one per physical machine).
 
 - **S3 API:** https://s3.franpolignano.com (in-cluster:
   `http://rustfs.rustfs.svc:9000`)
-- **Console:** https://rustfs.franpolignano.com (redirects to
-  `/rustfs/console/`, where the UI lives)
+- **Console:** https://rustfs.franpolignano.com/rustfs/console/ (the bare
+  hostname answers 403; the UI only lives under that path)
 - **Storage:** `rustfs-data` PVC (`longhorn`, RWO, 50 Gi). To grow it, raise
   the request in `rustfs.yaml`; Longhorn expands online.
 - **Image:** `rustfs/rustfs`, pinned (the server owns the on-disk format).

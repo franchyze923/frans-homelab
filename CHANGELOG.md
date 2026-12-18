@@ -10,7 +10,7 @@ forward, every change gets an entry here.
 New app `rustfs` (`apps/rustfs.yaml`, `workloads/rustfs/`): single-node,
 single-disk RustFS `1.0.7` (pinned) on a 50 Gi Longhorn volume
 (`rustfs-data`). S3 API at `s3.franpolignano.com` (path-style only), web
-console at `rustfs.franpolignano.com`, both through `main-gateway`. Root
+console at `rustfs.franpolignano.com/rustfs/console/`, both through `main-gateway`. Root
 credentials are in the out-of-band Secret `rustfs-credentials` (not in git).
 No NFS backup of the data yet.
 
