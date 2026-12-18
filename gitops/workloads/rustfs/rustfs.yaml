@@ -163,11 +163,14 @@ spec:
     - rustfs.franpolignano.com
   rules:
     # The console is served under /rustfs/console/; a bare "/" on the console
-    # port answers 403 AccessDenied, so send it to the UI.
+    # port answers 403 AccessDenied, so send it to the UI. GET only: the
+    # console logs in with a signed POST to "/" (STS AssumeRole), which a
+    # redirect breaks ("missing signed header: content-type").
     - matches:
         - path:
             type: Exact
             value: /
+          method: GET
       filters:
         - type: RequestRedirect
           requestRedirect:
