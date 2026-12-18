@@ -66,6 +66,9 @@ data:
     headerStyle: clean
     statusStyle: dot
     target: _blank
+    providers:
+      longhorn:
+        url: http://longhorn-frontend.longhorn-system
     layout:
       Media:
         style: row
@@ -95,6 +98,11 @@ data:
           cpu: true
           memory: true
           showLabel: true
+    - longhorn:
+        expanded: true
+        total: true
+        labels: true
+        nodes: false
     - search:
         provider: duckduckgo
         target: _blank
@@ -112,8 +120,10 @@ data:
   # Tiles are listed by hand. siteMonitor shows an up/down dot per tile.
   # A few monitors use a health path (or the in-cluster Service for SABnzbd,
   # which rejects checks that come through the gateway) instead of the tile URL.
-  # Live widgets (Plex, Sonarr, ...) need an API key each: add a `widget:`
-  # block here and keep the key in a Secret, not in this file.
+  # Live widgets talk to the in-cluster Services. API keys are never written
+  # here: {{HOMEPAGE_VAR_X}} is filled from the out-of-band Secret
+  # homepage-secrets (keys named HOMEPAGE_VAR_<APP>_KEY). To add an app, add
+  # its key to that Secret, a `widget:` block here, and restart the pod.
   services.yaml: |
     - Media:
         - Plex:
@@ -141,32 +151,56 @@ data:
             icon: overseerr
             description: Media requests
             siteMonitor: https://overseerr.franpolignano.com
+            widget:
+              type: overseerr
+              url: http://overseerr.overseerr:5055
+              key: "{{HOMEPAGE_VAR_OVERSEERR_KEY}}"
         - Tautulli:
             href: https://tautulli.franpolignano.com
             icon: tautulli
             description: Plex stats
             siteMonitor: https://tautulli.franpolignano.com/status
+            widget:
+              type: tautulli
+              url: http://tautulli.tautulli:8181
+              key: "{{HOMEPAGE_VAR_TAUTULLI_KEY}}"
     - Downloads:
         - Sonarr:
             href: https://sonarr.franpolignano.com
             icon: sonarr
             description: TV
             siteMonitor: https://sonarr.franpolignano.com/ping
+            widget:
+              type: sonarr
+              url: http://sonarr.sonarr:8989
+              key: "{{HOMEPAGE_VAR_SONARR_KEY}}"
         - Radarr:
             href: https://radarr.franpolignano.com
             icon: radarr
             description: Movies
             siteMonitor: https://radarr.franpolignano.com/ping
+            widget:
+              type: radarr
+              url: http://radarr.radarr:7878
+              key: "{{HOMEPAGE_VAR_RADARR_KEY}}"
         - Lidarr:
             href: https://lidarr.franpolignano.com
             icon: lidarr
             description: Music
             siteMonitor: https://lidarr.franpolignano.com/ping
+            widget:
+              type: lidarr
+              url: http://lidarr.lidarr:8686
+              key: "{{HOMEPAGE_VAR_LIDARR_KEY}}"
         - SABnzbd:
             href: https://sabnzbd.franpolignano.com/sabnzbd/
             icon: sabnzbd
             description: Usenet
             siteMonitor: http://sabnzbd.sabnzbd:8080/
+            widget:
+              type: sabnzbd
+              url: http://sabnzbd.sabnzbd:8080
+              key: "{{HOMEPAGE_VAR_SABNZBD_KEY}}"
         - MeTube:
             href: https://metube.franpolignano.com
             icon: metube
@@ -193,6 +227,9 @@ data:
             icon: prometheus
             description: Metrics
             siteMonitor: https://prometheus.franpolignano.com
+            widget:
+              type: prometheus
+              url: http://prometheus.monitoring:9090
         - Kibana:
             href: https://kibana.franpolignano.com
             icon: kibana
@@ -208,6 +245,9 @@ data:
             icon: frigate
             description: Cameras
             siteMonitor: https://frigate.franpolignano.com
+            widget:
+              type: frigate
+              url: http://frigate.frigate:5000
         - RustFS:
             href: https://rustfs.franpolignano.com/rustfs/console/
             icon: mdi-bucket
@@ -326,6 +366,10 @@ spec:
               value: "$(MY_POD_IP):3000,homepage.franpolignano.com"
             - name: TZ
               value: America/New_York
+          # HOMEPAGE_VAR_* API keys for the widgets (Secret is not in git).
+          envFrom:
+            - secretRef:
+                name: homepage-secrets
           ports:
             - containerPort: 3000
               name: http
