@@ -6,6 +6,13 @@ forward, every change gets an entry here.
 
 ## 2026-12-18
 
+### Garage added (to compare with RustFS)
+New app `garage` (`apps/garage.yaml`, `workloads/garage/`): single-node
+Garage `v2.6.0` (pinned) on a 50 Gi Longhorn volume (`garage-data`). S3 API
+at `s3-garage.franpolignano.com` (path-style, region `garage`), built-in web
+UI at `garage.franpolignano.com` (admin-token login; Garage has no OIDC, so
+no Keycloak). Secrets are in the out-of-band Secret `garage-secrets`.
+
 ### RustFS console login through Keycloak
 New Keycloak client `rustfs` (realm `homelab`, confidential, PKCE S256) and
 `RUSTFS_IDENTITY_OPENID_*` settings on the RustFS Deployment. Every realm

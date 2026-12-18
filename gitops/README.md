@@ -97,6 +97,7 @@ backups (anything too big or recreatable to keep on Ceph).
 | `gitea` | Self-hosted git |
 | `forgejo` | Forgejo trial (Gitea fork), running alongside gitea |
 | `rustfs` | S3-compatible object storage (API `s3.`, console `rustfs.`), on Longhorn |
+| `garage` | S3-compatible object storage (API `s3-garage.`, web UI `garage.`), compared against `rustfs` |
 | `monitoring-namespace` | Owns the shared `monitoring` namespace |
 
 **Monitoring** (`monitoring` ns)
@@ -136,7 +137,7 @@ Apps are reachable two ways:
   for web UIs, via `HTTPRoute` on `main-gateway` (`192.168.40.202`).
   e.g. `plex`, `jellyfin`, `radarr`, `sonarr`, `sabnzbd`, `grafana`,
   `prometheus`, `gitea`, `forgejo`, `keycloak`, `weight-dashboard`, `steps-dashboard`,
-  `metube`, `tautulli`, `frigate`, `vaultwarden`, `rustfs` (+ `s3` for the API).
+  `metube`, `tautulli`, `frigate`, `vaultwarden`, `rustfs` (+ `s3` for the API), `garage` (+ `s3-garage`).
 - **LoadBalancer IPs** (Cilium LB IPAM, pool `192.168.40.200-203`) — for direct
   `IP:port` access. Most share **`192.168.40.201`** via the
   `lbipam.cilium.io/sharing-key: "platform"` annotation (each on its own port):
