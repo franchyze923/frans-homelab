@@ -67,8 +67,28 @@ spec:
           systemManagedComponentsNodeSelector: "longhorn:true"
           taintToleration: "arch=arm64:NoSchedule;node-role.kubernetes.io/control-plane:NoSchedule"
           allowCollectingLonghornUsageMetrics: false
+        # The M5 VM is memory-tight: it keeps only the per-node agents it needs
+        # to attach volumes (manager, instance manager, CSI plugin, engine
+        # image). Everything else is pinned to the amd64 Longhorn nodes. A
+        # component nodeSelector replaces global.nodeSelector, so repeat it.
         longhornUI:
           replicas: 1
+          nodeSelector:
+            longhorn: "true"
+            kubernetes.io/arch: amd64
+        longhornDriver:
+          nodeSelector:
+            longhorn: "true"
+            kubernetes.io/arch: amd64
+        # The CSI sidecars follow systemManagedComponentsNodeSelector and
+        # cannot be pinned separately. Two replicas fit on the two amd64 nodes
+        # (three would push one of each onto the M5), but they can still drift
+        # there when a node reboots: cordon the M5 and delete them to rebalance.
+        csi:
+          attacherReplicaCount: 2
+          provisionerReplicaCount: 2
+          resizerReplicaCount: 2
+          snapshotterReplicaCount: 2
         # UI at https://longhorn.franpolignano.com via the shared (LAN-only)
         # Cilium gateway. NOTE: the Longhorn UI has no login of its own.
         httproute:
@@ -80,6 +100,9 @@ spec:
             - longhorn.franpolignano.com
         longhornGlobalManager:
           replicas: 2
+          nodeSelector:
+            longhorn: "true"
+            kubernetes.io/arch: amd64
   destination:
     server: https://kubernetes.default.svc
     namespace: longhorn-system
