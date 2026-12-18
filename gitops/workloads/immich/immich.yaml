@@ -211,7 +211,7 @@ spec:
     spec:
       containers:
         - name: postgres
-          image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade
+          image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
           env:
             - name: POSTGRES_DB
               value: immich
@@ -224,13 +224,12 @@ spec:
                   key: DB_PASSWORD
             - name: POSTGRES_INITDB_ARGS
               value: "--data-checksums"
-            # Subdir so initdb ignores the PVC's lost+found. PG19 cluster lives in
-            # data/19; the -upgrade image migrates the old PG14 cluster (PGDATAOLD)
-            # into it and archives the old one as data/pgdata.bak.
+            # Subdir so initdb ignores the PVC's lost+found. Named after the PG major:
+            # for the next major upgrade, switch to that tag's -upgrade image, set
+            # PGDATAOLD to this path and PGDATA to data/<new major> (the old cluster
+            # is then archived as <old>.bak), and afterwards drop -upgrade/PGDATAOLD.
             - name: PGDATA
               value: /var/lib/postgresql/data/19
-            - name: PGDATAOLD
-              value: /var/lib/postgresql/data/pgdata
           ports:
             - containerPort: 5432
           volumeMounts:
