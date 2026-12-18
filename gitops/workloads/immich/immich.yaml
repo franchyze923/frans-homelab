@@ -343,7 +343,7 @@ spec:
         gpu: "true"
       containers:
         - name: immich-machine-learning
-          image: ghcr.io/immich-app/immich-machine-learning:v3.4.3-cuda
+          image: ghcr.io/immich-app/immich-machine-learning:v4.0.0-cuda
           env:
             - name: NVIDIA_DRIVER_CAPABILITIES
               value: "compute,utility"
@@ -442,7 +442,7 @@ spec:
           tolerationSeconds: 60
       containers:
         - name: immich-server
-          image: ghcr.io/immich-app/immich-server:v3.4.3
+          image: ghcr.io/immich-app/immich-server:v4.0.0
           env:
             - name: DB_HOSTNAME
               value: immich-postgres
@@ -478,6 +478,9 @@ spec:
             - name: ext-familyhomemedia
               mountPath: /mnt/external/FamilyHomeMedia
               readOnly: true
+            # v4+: ephemeral, re-downloadable cache (e.g. reverse-geocoding data).
+            - name: cache
+              mountPath: /cache
           readinessProbe:
             httpGet:
               path: /api/server/ping
@@ -512,6 +515,8 @@ spec:
         - name: ext-familyhomemedia
           persistentVolumeClaim:
             claimName: immich-ext-familyhomemedia
+        - name: cache
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
