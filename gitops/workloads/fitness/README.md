@@ -42,6 +42,11 @@ kubectl -n fitness exec -it deploy/fitness-db -- psql -U fitness -d fitness
   data with: PostgreSQL, host `fitness-db`, port `5432`, database `fitness`,
   user `fitness_ro`, password from Secret `fitness-viewer`.
 
+In Metabase the data is the "Fitness" database, and the starter charts and
+the "Fitness overview" dashboard live in the "Fitness" collection (created
+through the API on 2026-12-18; they are stored in Metabase, not in git). The
+admin API key used for that is in the out-of-band Secret `metabase-api`.
+
 Both use the read-only login. To recreate it and Metabase's settings
 database after a rebuild (then put the passwords in the Secrets
 `fitness-viewer` and `metabase-db`):
