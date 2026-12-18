@@ -1,0 +1,199 @@
+# Fitness database -- my own copy of my exercise and health data, whatever
+# device or app recorded it. Postgres + PostGIS (GPS tracks are geometries).
+# Loaded by the sync jobs in this folder; see README.md for the tables and
+# how to connect.
+#
+# Needs the out-of-band Secret fitness-db (not in git):
+#   kubectl -n fitness create secret generic fitness-db \
+#     --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: fitness
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: fitness-db
+  namespace: fitness
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 20Gi
+---
+# Unraid share for the things that must outlive the cluster: the original
+# activity files (raw/) and dated database dumps (db-backups/).
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: fitness-archive-pv
+spec:
+  capacity:
+    storage: 100Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  mountOptions:
+    - hard
+    - noresvport
+    - timeo=600
+    - retrans=5
+  nfs:
+    server: 192.168.40.116
+    path: /mnt/user/FranData/FranArchives/fitness
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: fitness-archive
+  namespace: fitness
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: fitness-archive-pv
+  resources:
+    requests:
+      storage: 100Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fitness-db
+  namespace: fitness
+  labels:
+    app: fitness-db
+spec:
+  replicas: 1
+  # Recreate: data PVC is ReadWriteOnce.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: fitness-db
+  template:
+    metadata:
+      labels:
+        app: fitness-db
+    spec:
+      containers:
+        - name: postgres
+          image: postgis/postgis:17-3.5
+          env:
+            # Subdir so initdb ignores the volume's lost+found.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+            - name: POSTGRES_DB
+              value: fitness
+            - name: POSTGRES_USER
+              value: fitness
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: fitness-db
+                  key: POSTGRES_PASSWORD
+            - name: TZ
+              value: America/New_York
+          ports:
+            - containerPort: 5432
+              name: postgres
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "fitness", "-d", "fitness"]
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "fitness", "-d", "fitness"]
+            periodSeconds: 30
+            failureThreshold: 4
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
+            limits:
+              memory: "2Gi"
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: shm
+              mountPath: /dev/shm
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: fitness-db
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+---
+# Reachable from the LAN (password required) so any tool can query it:
+# 192.168.40.201:5432, the shared "platform" load-balancer address.
+apiVersion: v1
+kind: Service
+metadata:
+  name: fitness-db
+  namespace: fitness
+  annotations:
+    lbipam.cilium.io/sharing-key: platform
+    lbipam.cilium.io/sharing-cross-namespace: "*"
+spec:
+  type: LoadBalancer
+  selector:
+    app: fitness-db
+  ports:
+    - port: 5432
+      targetPort: 5432
+      name: postgres
+---
+# Nightly pg_dump to the NAS. Dated files, 30 kept: one bad night must never
+# overwrite the only copy. An empty or failed dump is discarded.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: fitness-db-backup
+  namespace: fitness
+spec:
+  schedule: "40 3 * * *"
+  timeZone: America/New_York
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 3600
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: pgdump
+              image: postgis/postgis:17-3.5
+              env:
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: fitness-db
+                      key: POSTGRES_PASSWORD
+              command:
+                - /bin/bash
+                - -c
+                - |
+                  set -euo pipefail
+                  out=/archive/db-backups/fitness-$(date -u +%Y%m%dT%H%M%S).sql.gz
+                  tmp=${out}.partial
+                  rm -f /archive/db-backups/*.partial
+                  trap 'rm -f "$tmp"' EXIT
+                  pg_dump -h fitness-db -U fitness -d fitness | gzip > "$tmp"
+                  mv "$tmp" "$out"
+                  ls -1t /archive/db-backups/fitness-*.sql.gz | tail -n +31 | xargs -r rm -f
+                  ls -lh /archive/db-backups | tail -5
+              volumeMounts:
+                - name: archive
+                  mountPath: /archive
+          volumes:
+            - name: archive
+              persistentVolumeClaim:
+                claimName: fitness-archive
