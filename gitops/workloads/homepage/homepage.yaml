@@ -131,6 +131,10 @@ data:
             icon: plex
             description: Movies & TV
             siteMonitor: https://plex.franpolignano.com/web/index.html
+            widget:
+              type: plex
+              url: http://plex.plex:32400
+              key: "{{HOMEPAGE_VAR_PLEX_KEY}}"
         - Jellyfin:
             href: https://jellyfin.franpolignano.com
             icon: jellyfin
