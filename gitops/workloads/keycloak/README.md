@@ -188,6 +188,7 @@ in each consumer's out-of-band Secret:
 | `immich` | system config via Immich admin API/UI | in Immich's DB |
 | `open-webui` | env in `workloads/open-webui/open-webui.yaml` | `openwebui-oidc` in ns `open-webui` |
 | `weekly-sitrep` | env in `workloads/weekly-sitrep/weekly-sitrep.yaml` (client also allows `http://localhost:8000/auth/callback` for local dev) | `weekly-sitrep-oidc` in ns `weekly-sitrep` |
+| `rustfs` | env in `workloads/rustfs/rustfs.yaml` (callback `/rustfs/admin/v3/oidc/callback/default`, PKCE S256) | `rustfs-oidc` in ns `rustfs` |
 
 On a Keycloak rebuild: recreate realm `homelab`, user `fran`, and the six
 clients (redirect URIs are `https://<app hostname>/<provider callback>`; the

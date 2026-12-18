@@ -6,6 +6,12 @@ forward, every change gets an entry here.
 
 ## 2026-12-18
 
+### RustFS console login through Keycloak
+New Keycloak client `rustfs` (realm `homelab`, confidential, PKCE S256) and
+`RUSTFS_IDENTITY_OPENID_*` settings on the RustFS Deployment. Every realm
+user gets the `consoleAdmin` policy. Client secret is in the out-of-band
+Secret `rustfs-oidc`. The root access key login is unchanged.
+
 ### RustFS added (S3-compatible object storage)
 New app `rustfs` (`apps/rustfs.yaml`, `workloads/rustfs/`): single-node,
 single-disk RustFS `1.0.7` (pinned) on a 50 Gi Longhorn volume

@@ -79,6 +79,38 @@ spec:
                 secretKeyRef:
                   name: rustfs-credentials
                   key: RUSTFS_SECRET_KEY
+            # Console SSO through Keycloak (realm homelab, client "rustfs").
+            # See README.md "Keycloak login".
+            - name: RUSTFS_BROWSER_REDIRECT_URL
+              value: https://rustfs.franpolignano.com
+            - name: RUSTFS_IDENTITY_OPENID_ENABLE
+              value: "on"
+            - name: RUSTFS_IDENTITY_OPENID_DISPLAY_NAME
+              value: Keycloak
+            - name: RUSTFS_IDENTITY_OPENID_CONFIG_URL
+              value: https://keycloak.franpolignano.com/realms/homelab
+            # Keycloak resolves to the gateway's LAN IP; RustFS refuses
+            # private addresses unless the origin is allowlisted.
+            - name: RUSTFS_OUTBOUND_ALLOW_ORIGINS
+              value: https://keycloak.franpolignano.com
+            - name: RUSTFS_IDENTITY_OPENID_CLIENT_ID
+              value: rustfs
+            - name: RUSTFS_IDENTITY_OPENID_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: rustfs-oidc
+                  key: RUSTFS_IDENTITY_OPENID_CLIENT_SECRET
+            - name: RUSTFS_IDENTITY_OPENID_SCOPES
+              value: openid,profile,email
+            - name: RUSTFS_IDENTITY_OPENID_REDIRECT_URI
+              value: https://rustfs.franpolignano.com/rustfs/admin/v3/oidc/callback/default
+            - name: RUSTFS_IDENTITY_OPENID_REDIRECT_URI_DYNAMIC
+              value: "off"
+            # Every user in the realm gets full admin (deliberate: the realm
+            # has one user and self-registration is off). To restrict later,
+            # drop this and map a Keycloak group claim to policies instead.
+            - name: RUSTFS_IDENTITY_OPENID_ROLE_POLICY
+              value: consoleAdmin
           securityContext:
             runAsNonRoot: true
             allowPrivilegeEscalation: false

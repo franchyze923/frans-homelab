@@ -27,6 +27,23 @@ aws --endpoint-url https://s3.franpolignano.com s3 ls
 The root keys work for S3 but are also the console admin login; create
 per-app access keys in the console for anything that only needs a bucket.
 
+## Keycloak login
+The console login page has a **Keycloak** button (OIDC, realm `homelab`,
+client `rustfs`). Every user in that realm gets the `consoleAdmin` policy
+(`RUSTFS_IDENTITY_OPENID_ROLE_POLICY`) -- fine while the realm is one user
+with self-registration off; switch to a group claim before adding people.
+The root access key still works on the same page, and S3 clients keep using
+access keys.
+
+- Keycloak client `rustfs`: confidential, standard flow, PKCE S256, redirect
+  URI `https://rustfs.franpolignano.com/rustfs/admin/v3/oidc/callback/default`.
+  Created through the admin API, not in git (like the other SSO clients).
+- Client secret: out-of-band Secret `rustfs-oidc`
+  (key `RUSTFS_IDENTITY_OPENID_CLIENT_SECRET`), copy in
+  `cluster/rustfs-credentials.txt`.
+- RustFS calls `keycloak.franpolignano.com` from inside the cluster, so the
+  CoreDNS forward for `franpolignano.com` must work (see the keycloak README).
+
 ## Secret (out-of-band, NOT in git)
 `rustfs-credentials` carries the root `RUSTFS_ACCESS_KEY` /
 `RUSTFS_SECRET_KEY`. Do **not** add a Secret manifest to this directory.
