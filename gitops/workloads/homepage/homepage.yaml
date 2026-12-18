@@ -390,6 +390,12 @@ data:
             href: http://192.168.40.116/Dashboard
             icon: unraid
             description: NAS
+            # View-only Unraid API key "homepage" (VIEWER role), in homepage-secrets.
+            widget:
+              type: unraid
+              url: http://192.168.40.116
+              key: "{{HOMEPAGE_VAR_UNRAID_KEY}}"
+              fields: ["status", "cpu", "memoryPercent", "arrayUsedPercent"]
         - TrueNAS SCALE:
             href: http://192.168.40.240/ui/dashboard
             icon: truenas-scale
