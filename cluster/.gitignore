@@ -33,6 +33,7 @@ strava-credentials.txt
 cesium-ion-token.txt
 wavelog-credentials.txt
 forgejo-credentials.txt
+rustfs-credentials.txt
 
 # Deployment artifact backups
 deployments/
