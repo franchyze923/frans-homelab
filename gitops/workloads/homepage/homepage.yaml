@@ -113,10 +113,10 @@ data:
   services.yaml: |
     - Media:
         - Plex:
-            href: https://plex.franpolignano.com
+            href: https://plex.franpolignano.com/web/index.html
             icon: plex
             description: Movies & TV
-            siteMonitor: https://plex.franpolignano.com
+            siteMonitor: https://plex.franpolignano.com/web/index.html
         - Jellyfin:
             href: https://jellyfin.franpolignano.com
             icon: jellyfin
@@ -159,10 +159,10 @@ data:
             description: Music
             siteMonitor: https://lidarr.franpolignano.com
         - SABnzbd:
-            href: https://sabnzbd.franpolignano.com
+            href: https://sabnzbd.franpolignano.com/sabnzbd/
             icon: sabnzbd
             description: Usenet
-            siteMonitor: https://sabnzbd.franpolignano.com
+            siteMonitor: https://sabnzbd.franpolignano.com/sabnzbd/
         - MeTube:
             href: https://metube.franpolignano.com
             icon: metube
@@ -205,10 +205,10 @@ data:
             description: Cameras
             siteMonitor: https://frigate.franpolignano.com
         - RustFS:
-            href: https://rustfs.franpolignano.com
+            href: https://rustfs.franpolignano.com/rustfs/console/
             icon: mdi-bucket
             description: S3 storage
-            siteMonitor: https://rustfs.franpolignano.com
+            siteMonitor: https://rustfs.franpolignano.com/rustfs/console/
         - Garage:
             href: https://garage.franpolignano.com
             icon: mdi-bucket-outline

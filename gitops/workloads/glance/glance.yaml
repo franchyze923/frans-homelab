@@ -53,7 +53,7 @@ data:
                 cache: 1m
                 sites:
                   - title: Plex
-                    url: https://plex.franpolignano.com
+                    url: https://plex.franpolignano.com/web/index.html
                     icon: di:plex
                     alt-status-codes: [401, 403]
                   - title: Jellyfin
@@ -93,7 +93,7 @@ data:
                     icon: di:lidarr
                     alt-status-codes: [401, 403]
                   - title: SABnzbd
-                    url: https://sabnzbd.franpolignano.com
+                    url: https://sabnzbd.franpolignano.com/sabnzbd/
                     icon: di:sabnzbd
                     alt-status-codes: [401, 403]
                   - title: MeTube
@@ -133,7 +133,7 @@ data:
                     icon: di:frigate
                     alt-status-codes: [401, 403]
                   - title: RustFS
-                    url: https://rustfs.franpolignano.com
+                    url: https://rustfs.franpolignano.com/rustfs/console/
                     icon: mdi:bucket
                     alt-status-codes: [401, 403]
                   - title: Garage
