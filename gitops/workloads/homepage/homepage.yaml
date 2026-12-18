@@ -131,10 +131,23 @@ data:
             icon: plex
             description: Movies & TV
             siteMonitor: https://plex.franpolignano.com/web/index.html
-            widget:
-              type: plex
-              url: http://plex.plex:32400
-              key: "{{HOMEPAGE_VAR_PLEX_KEY}}"
+            # The plex widget counts every "movie"-type library (home videos,
+            # YouTube, ...), so its movies field is hidden and the second widget
+            # reads the item count of the "Fran's Movies" library (section 3) alone.
+            widgets:
+              - type: plex
+                url: http://plex.plex:32400
+                key: "{{HOMEPAGE_VAR_PLEX_KEY}}"
+                fields: ["streams", "tv", "albums"]
+              - type: customapi
+                url: http://plex.plex:32400/library/sections/3/all?X-Plex-Container-Start=0&X-Plex-Container-Size=0
+                headers:
+                  X-Plex-Token: "{{HOMEPAGE_VAR_PLEX_KEY}}"
+                  Accept: application/json
+                mappings:
+                  - field: MediaContainer.totalSize
+                    label: Movies
+                    format: number
         - Jellyfin:
             href: https://jellyfin.franpolignano.com
             icon: jellyfin
