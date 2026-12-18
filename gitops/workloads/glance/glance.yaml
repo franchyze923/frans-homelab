@@ -200,10 +200,6 @@ data:
                     url: https://weight-dashboard.franpolignano.com
                     icon: mdi:scale-bathroom
                     alt-status-codes: [401, 403]
-                  - title: Tracks
-                    url: https://tracks.franpolignano.com
-                    icon: mdi:earth
-                    alt-status-codes: [401, 403]
 ---
 apiVersion: apps/v1
 kind: Deployment

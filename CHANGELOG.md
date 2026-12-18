@@ -6,6 +6,13 @@ forward, every change gets an entry here.
 
 ## 2026-12-18
 
+### Strava Globe and Strava sync removed
+Deleted `strava-globe` (Deployment, Service, route `tracks.franpolignano.com`)
+and the already-disabled `strava-sync` CronJob from the `geoserver` app,
+plus `strava-auth.sh`, the `strava-api` Secret and the dashboard tiles.
+GeoServer and PostGIS stay; the empty Strava tables and layers were left in
+place. Exercise data now lives in the `fitness` app.
+
 ### Fitness database (fresh start for exercise data)
 New app `fitness` (`apps/fitness.yaml`, `workloads/fitness/`): Postgres 17 +
 PostGIS on a 20 Gi Longhorn volume, reachable on the LAN at

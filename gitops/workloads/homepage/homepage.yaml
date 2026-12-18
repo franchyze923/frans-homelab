@@ -84,7 +84,7 @@ data:
         columns: 5
       Personal:
         style: row
-        columns: 6
+        columns: 5
       Hardware & Network:
         style: row
         columns: 5
@@ -364,11 +364,6 @@ data:
             href: https://weight-dashboard.franpolignano.com
             icon: mdi-scale-bathroom
             siteMonitor: https://weight-dashboard.franpolignano.com
-        - Tracks:
-            href: https://tracks.franpolignano.com
-            icon: mdi-earth
-            description: Strava globe
-            siteMonitor: https://tracks.franpolignano.com
     # Copied from Heimdall: things outside the cluster. No siteMonitor (LAN
     # devices with self-signed certs would show as down).
     - Hardware & Network:
