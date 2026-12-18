@@ -118,11 +118,7 @@ data:
           dateStyle: medium
           timeStyle: short
           hour12: true
-  bookmarks.yaml: |
-    - Links:
-        - GitHub repo:
-            - abbr: GH
-              href: https://github.com/franchyze923/frans-homelab
+  bookmarks.yaml: ""
   # Tiles are listed by hand. siteMonitor shows an up/down dot per tile.
   # A few monitors use a health path (or the in-cluster Service for SABnzbd,
   # which rejects checks that come through the gateway) instead of the tile URL.
