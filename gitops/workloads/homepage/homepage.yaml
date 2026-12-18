@@ -421,10 +421,21 @@ data:
             href: http://192.168.40.49/admin/login
             icon: pi-hole
             description: rpi4
+            # Key is a Pi-hole application password (not the web login), in homepage-secrets.
+            widget:
+              type: pihole
+              url: http://192.168.40.49
+              version: 6
+              key: "{{HOMEPAGE_VAR_PIHOLE_PRIMARY_KEY}}"
         - Pi-hole Secondary:
             href: http://192.168.40.167/admin/
             icon: pi-hole
             description: Proxmox
+            # This Pi-hole has no password set, so no key.
+            widget:
+              type: pihole
+              url: http://192.168.40.167
+              version: 6
         - Home Assistant:
             href: http://192.168.40.208:8123/fran-s-dash/0
             icon: home-assistant
