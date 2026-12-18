@@ -148,6 +148,16 @@ data:
                   - field: MediaContainer.totalSize
                     label: Movies
                     format: number
+              # Same for the "Workouts" library (section 8).
+              - type: customapi
+                url: http://plex.plex:32400/library/sections/8/all?X-Plex-Container-Start=0&X-Plex-Container-Size=0
+                headers:
+                  X-Plex-Token: "{{HOMEPAGE_VAR_PLEX_KEY}}"
+                  Accept: application/json
+                mappings:
+                  - field: MediaContainer.totalSize
+                    label: Workouts
+                    format: number
         - Jellyfin:
             href: https://jellyfin.franpolignano.com
             icon: jellyfin
