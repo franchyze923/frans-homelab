@@ -55,6 +55,8 @@ data:
   kubernetes.yaml: |
     mode: cluster
   docker.yaml: ""
+  # Required by v2 even when unused: without it the pod crashes on first load.
+  proxmox.yaml: ""
   custom.css: ""
   custom.js: ""
   settings.yaml: |
@@ -331,11 +333,13 @@ spec:
               port: http
             initialDelaySeconds: 10
             periodSeconds: 15
+            timeoutSeconds: 5
           readinessProbe:
             httpGet:
               path: /api/healthcheck
               port: http
             periodSeconds: 10
+            timeoutSeconds: 5
           resources:
             requests:
               memory: "128Mi"
@@ -359,6 +363,9 @@ spec:
             - name: config
               mountPath: /app/config/kubernetes.yaml
               subPath: kubernetes.yaml
+            - name: config
+              mountPath: /app/config/proxmox.yaml
+              subPath: proxmox.yaml
             - name: config
               mountPath: /app/config/services.yaml
               subPath: services.yaml
