@@ -366,10 +366,22 @@ data:
             href: https://192.168.40.10:8006/
             icon: proxmox
             description: Dell R720 host
+            # Read-only API token homepage@pve!homepage (PVEAuditor), in homepage-secrets.
+            widget:
+              type: proxmox
+              url: https://192.168.40.10:8006
+              username: homepage@pve!homepage
+              password: "{{HOMEPAGE_VAR_PROXMOX_R720_KEY}}"
         - Proxmox 2:
             href: https://192.168.40.9:8006/
             icon: proxmox
             description: Ryzen host
+            # Read-only API token homepage@pve!homepage (PVEAuditor), in homepage-secrets.
+            widget:
+              type: proxmox
+              url: https://192.168.40.9:8006
+              username: homepage@pve!homepage
+              password: "{{HOMEPAGE_VAR_PROXMOX_RYZEN_KEY}}"
         - "iDRAC (R720)":
             href: https://192.168.40.11/
             icon: idrac
