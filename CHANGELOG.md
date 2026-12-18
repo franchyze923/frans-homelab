@@ -6,6 +6,16 @@ forward, every change gets an entry here.
 
 ## 2026-12-18
 
+### Longhorn and the last apps removed from the M5 (VM being shrunk)
+Goal: make the M5 VM as small as possible, so it is now control plane only.
+`vaultwarden`, `grafana`, `wavelog` (+db) and `hamclock` lost their M5
+tolerations/affinity and run on the amd64 workers. Longhorn no longer runs on
+the M5 at all: the `longhorn=true` label was removed from `mac-m5-worker` (by
+hand), the UI, driver deployer and global manager are pinned to amd64, and the
+CSI sidecars went from 3 to 2 replicas. Consequence: a pod with a Longhorn
+volume cannot run on the M5 any more. Trade-off: those four apps no longer
+survive an R720 outage by sitting on the M5.
+
 ### M5 batch 2 moved back, plus Keycloak (M5 is memory-limited)
 `heimdall`, `forgejo`, `gitea`, `navidrome`, `tautulli`, `overseerr` (moved to
 the M5 a few hours earlier) and `keycloak` (first batch) are back on the amd64

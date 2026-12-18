@@ -62,38 +62,6 @@ spec:
       labels:
         app: wavelog-db
     spec:
-      # Prefer the M5 (arm64, fast cores, low power; all images here are
-      # multi-arch). Falls back to any amd64 worker if the M5 is down, never
-      # to the Wi-Fi M1 or the other control-plane nodes.
-      tolerations:
-        - key: arch
-          operator: Equal
-          value: arm64
-          effect: NoSchedule
-        - key: node-role.kubernetes.io/control-plane
-          operator: Exists
-          effect: NoSchedule
-      affinity:
-        nodeAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            nodeSelectorTerms:
-              - matchExpressions:
-                  - key: hardware
-                    operator: In
-                    values: [m5]
-              - matchExpressions:
-                  - key: node-role.kubernetes.io/control-plane
-                    operator: DoesNotExist
-                  - key: hardware
-                    operator: NotIn
-                    values: [m1]
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              preference:
-                matchExpressions:
-                  - key: hardware
-                    operator: In
-                    values: [m5]
       containers:
         - name: mariadb
           # Pinned to the major.minor the Wavelog docs test against
@@ -130,7 +98,6 @@ spec:
               memory: "256Mi"
               cpu: "100m"
             limits:
-              # cpu capped: the M5 is also an etcd member
               cpu: "1"
               memory: "1Gi"
           volumeMounts:
@@ -178,38 +145,6 @@ spec:
       labels:
         app: wavelog
     spec:
-      # Prefer the M5 (arm64, fast cores, low power; all images here are
-      # multi-arch). Falls back to any amd64 worker if the M5 is down, never
-      # to the Wi-Fi M1 or the other control-plane nodes.
-      tolerations:
-        - key: arch
-          operator: Equal
-          value: arm64
-          effect: NoSchedule
-        - key: node-role.kubernetes.io/control-plane
-          operator: Exists
-          effect: NoSchedule
-      affinity:
-        nodeAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            nodeSelectorTerms:
-              - matchExpressions:
-                  - key: hardware
-                    operator: In
-                    values: [m5]
-              - matchExpressions:
-                  - key: node-role.kubernetes.io/control-plane
-                    operator: DoesNotExist
-                  - key: hardware
-                    operator: NotIn
-                    values: [m1]
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              preference:
-                matchExpressions:
-                  - key: hardware
-                    operator: In
-                    values: [m5]
       # subPath dirs are created root:root on the PVC, but Apache runs as
       # www-data (33); fsGroup makes kubelet chgrp the volume group-writable
       # at mount (compose gets this for free via named-volume ownership copy)
@@ -242,7 +177,6 @@ spec:
               memory: "128Mi"
               cpu: "100m"
             limits:
-              # cpu capped: the M5 is also an etcd member
               cpu: "1"
               memory: "512Mi"
           # One PVC, three subPaths — mirrors the upstream compose volumes

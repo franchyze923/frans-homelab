@@ -4,16 +4,16 @@
 # physical machine -- ubuntu24-gpu-box (R720; 480 GB virtual disk on the NVMe,
 # /var/lib/longhorn) and ubuntu-26-desktop-node (Ryzen; the passed-through
 # 477 GB SATA SSD, /var/lib/longhorn-ssd, added by hand as disk `ssd-477`). 2 replicas with hard node anti-affinity =
-# one copy on each machine. mac-m5-worker runs the Longhorn agents so its pods
-# can attach volumes over the network, but holds no data. The other
-# control-plane VMs and the M1 run nothing.
+# one copy on each machine. Nothing else runs Longhorn: the control-plane
+# nodes, including mac-m5-worker (removed 2026-12-18 to shrink that VM), have
+# no agents, so pods using Longhorn volumes cannot run on them.
 #
 # NOTE: /var/lib/longhorn must stay intact on every Longhorn node even where
 # the data disk is elsewhere -- the engine binaries live there (see CHANGELOG
 # 2026-12-17 incident).
 #
 # Node labels (set by hand, not in Git):
-#   longhorn=true                               gpu-box, desktop-node, m5
+#   longhorn=true                               gpu-box, desktop-node
 #   node.longhorn.io/create-default-disk=true   gpu-box, desktop-node
 #
 # Node prep (also by hand): open-iscsi + iscsid enabled, iscsi_tcp loaded,
@@ -67,10 +67,9 @@ spec:
           systemManagedComponentsNodeSelector: "longhorn:true"
           taintToleration: "arch=arm64:NoSchedule;node-role.kubernetes.io/control-plane:NoSchedule"
           allowCollectingLonghornUsageMetrics: false
-        # The M5 VM is memory-tight: it keeps only the per-node agents it needs
-        # to attach volumes (manager, instance manager, CSI plugin, engine
-        # image). Everything else is pinned to the amd64 Longhorn nodes. A
-        # component nodeSelector replaces global.nodeSelector, so repeat it.
+        # Pinned to the amd64 Longhorn nodes (kept from when the M5 also carried
+        # the longhorn label). A component nodeSelector replaces
+        # global.nodeSelector, so repeat it.
         longhornUI:
           replicas: 1
           nodeSelector:
@@ -80,10 +79,7 @@ spec:
           nodeSelector:
             longhorn: "true"
             kubernetes.io/arch: amd64
-        # The CSI sidecars follow systemManagedComponentsNodeSelector and
-        # cannot be pinned separately. Two replicas fit on the two amd64 nodes
-        # (three would push one of each onto the M5), but they can still drift
-        # there when a node reboots: cordon the M5 and delete them to rebalance.
+        # Two Longhorn nodes, so two replicas of each CSI sidecar.
         csi:
           attacherReplicaCount: 2
           provisionerReplicaCount: 2
