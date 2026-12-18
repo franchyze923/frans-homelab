@@ -6,6 +6,21 @@ forward, every change gets an entry here.
 
 ## 2026-12-18
 
+### Three dashboards on trial next to Heimdall
+New apps `homepage` (gethomepage `v2.10.0`), `homarr` (`v2.16.0`) and
+`glance` (`v0.8.8`), all pinned, at `homepage.`, `homarr.` and
+`glance.franpolignano.com`. Heimdall stays at `home.franpolignano.com` until
+one is picked. Homepage and Glance are configured from a ConfigMap with a
+tile per existing app (no API-key widgets yet); Homarr is configured in its
+UI, on a 1 Gi Longhorn volume (`homarr-appdata`, no NFS backup yet), with its
+encryption key in the out-of-band Secret `homarr-secrets`.
+
+### Immich v4.0.0 and Postgres 19
+Immich server + ML `v3.4.3` -> `v4.0.0` (new `/cache` emptyDir on the
+server). Its Postgres went 14 -> 19 (`19-vectorchord1.5.0`) through the
+`-upgrade` image; the cluster moved from `data/pgdata` to `data/19` on the
+same volume and the backup CronJob uses the pg19 image.
+
 ### Garage added (to compare with RustFS)
 New app `garage` (`apps/garage.yaml`, `workloads/garage/`): single-node
 Garage `v2.6.0` (pinned) on a 50 Gi Longhorn volume (`garage-data`). S3 API

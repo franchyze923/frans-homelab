@@ -1,0 +1,285 @@
+# Glance (glanceapp.io) -- one of three dashboards on trial next to Heimdall
+# (with homepage and homarr). All config is glance.yml in the ConfigMap below;
+# after changing it restart the pod:
+#   kubectl -n glance rollout restart deploy/glance
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: glance
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: glance
+  namespace: glance
+data:
+  glance.yml: |
+    server:
+      port: 8080
+      proxied: true
+    branding:
+      app-name: Fran's Homelab
+      hide-footer: true
+    pages:
+      - name: Home
+        columns:
+          - size: small
+            widgets:
+              - type: clock
+                hour-format: 12h
+              - type: calendar
+                first-day-of-week: sunday
+              # GitHub allows 60 unauthenticated requests an hour: keep the cache long.
+              - type: releases
+                title: Releases
+                cache: 12h
+                repositories:
+                  - immich-app/immich
+                  - longhorn/longhorn
+                  - argoproj/argo-cd
+                  - cilium/cilium
+                  - jellyfin/jellyfin
+                  - blakeblackshear/frigate
+                  - gethomepage/homepage
+                  - homarr-labs/homarr
+                  - glanceapp/glance
+          - size: full
+            widgets:
+              - type: search
+                search-engine: duckduckgo
+                autofocus: true
+              - type: monitor
+                title: Media
+                cache: 1m
+                sites:
+                  - title: Plex
+                    url: https://plex.franpolignano.com
+                    icon: di:plex
+                    alt-status-codes: [401, 403]
+                  - title: Jellyfin
+                    url: https://jellyfin.franpolignano.com
+                    icon: di:jellyfin
+                    alt-status-codes: [401, 403]
+                  - title: Navidrome
+                    url: https://navidrome.franpolignano.com
+                    icon: di:navidrome
+                    alt-status-codes: [401, 403]
+                  - title: Immich
+                    url: https://immich.franpolignano.com
+                    icon: di:immich
+                    alt-status-codes: [401, 403]
+                  - title: Overseerr
+                    url: https://overseerr.franpolignano.com
+                    icon: di:overseerr
+                    alt-status-codes: [401, 403]
+                  - title: Tautulli
+                    url: https://tautulli.franpolignano.com
+                    icon: di:tautulli
+                    alt-status-codes: [401, 403]
+              - type: monitor
+                title: Downloads
+                cache: 1m
+                sites:
+                  - title: Sonarr
+                    url: https://sonarr.franpolignano.com
+                    icon: di:sonarr
+                    alt-status-codes: [401, 403]
+                  - title: Radarr
+                    url: https://radarr.franpolignano.com
+                    icon: di:radarr
+                    alt-status-codes: [401, 403]
+                  - title: Lidarr
+                    url: https://lidarr.franpolignano.com
+                    icon: di:lidarr
+                    alt-status-codes: [401, 403]
+                  - title: SABnzbd
+                    url: https://sabnzbd.franpolignano.com
+                    icon: di:sabnzbd
+                    alt-status-codes: [401, 403]
+                  - title: MeTube
+                    url: https://metube.franpolignano.com
+                    icon: di:metube
+                    alt-status-codes: [401, 403]
+              - type: monitor
+                title: Infrastructure
+                cache: 1m
+                sites:
+                  - title: Argo CD
+                    url: https://argocd.franpolignano.com
+                    icon: di:argo-cd
+                    alt-status-codes: [401, 403]
+                  - title: Longhorn
+                    url: https://longhorn.franpolignano.com
+                    icon: di:longhorn
+                    alt-status-codes: [401, 403]
+                  - title: Grafana
+                    url: https://grafana.franpolignano.com
+                    icon: di:grafana
+                    alt-status-codes: [401, 403]
+                  - title: Prometheus
+                    url: https://prometheus.franpolignano.com
+                    icon: di:prometheus
+                    alt-status-codes: [401, 403]
+                  - title: Kibana
+                    url: https://kibana.franpolignano.com
+                    icon: di:kibana
+                    alt-status-codes: [401, 403]
+                  - title: Keycloak
+                    url: https://keycloak.franpolignano.com
+                    icon: di:keycloak
+                    alt-status-codes: [401, 403]
+                  - title: Frigate
+                    url: https://frigate.franpolignano.com
+                    icon: di:frigate
+                    alt-status-codes: [401, 403]
+                  - title: RustFS
+                    url: https://rustfs.franpolignano.com
+                    icon: mdi:bucket
+                    alt-status-codes: [401, 403]
+                  - title: Garage
+                    url: https://garage.franpolignano.com
+                    icon: mdi:bucket-outline
+                    alt-status-codes: [401, 403]
+              - type: monitor
+                title: Tools
+                cache: 1m
+                sites:
+                  - title: Vaultwarden
+                    url: https://vaultwarden.franpolignano.com
+                    icon: di:vaultwarden
+                    alt-status-codes: [401, 403]
+                  - title: Gitea
+                    url: https://gitea.franpolignano.com
+                    icon: di:gitea
+                    alt-status-codes: [401, 403]
+                  - title: Forgejo
+                    url: https://forgejo.franpolignano.com
+                    icon: di:forgejo
+                    alt-status-codes: [401, 403]
+                  - title: Open WebUI
+                    url: https://openwebui.franpolignano.com
+                    icon: di:open-webui
+                    alt-status-codes: [401, 403]
+                  - title: Excalidraw
+                    url: https://excalidraw.franpolignano.com
+                    icon: di:excalidraw
+                    alt-status-codes: [401, 403]
+                  - title: GeoServer
+                    url: https://geoserver.franpolignano.com
+                    icon: mdi:map
+                    alt-status-codes: [401, 403]
+                  - title: HamClock
+                    url: https://hamclock.franpolignano.com
+                    icon: mdi:radio-tower
+                    alt-status-codes: [401, 403]
+                  - title: Wavelog
+                    url: https://wavelog.franpolignano.com
+                    icon: mdi:radio-handheld
+                    alt-status-codes: [401, 403]
+              - type: monitor
+                title: Personal
+                cache: 1m
+                sites:
+                  - title: Family Tree
+                    url: https://family-tree.franpolignano.com
+                    icon: mdi:family-tree
+                    alt-status-codes: [401, 403]
+                  - title: Gift List
+                    url: https://gift-list.franpolignano.com
+                    icon: mdi:gift
+                    alt-status-codes: [401, 403]
+                  - title: Net Worth
+                    url: https://networth.franpolignano.com
+                    icon: mdi:finance
+                    alt-status-codes: [401, 403]
+                  - title: Steps
+                    url: https://steps.franpolignano.com
+                    icon: mdi:shoe-print
+                    alt-status-codes: [401, 403]
+                  - title: Weight
+                    url: https://weight-dashboard.franpolignano.com
+                    icon: mdi:scale-bathroom
+                    alt-status-codes: [401, 403]
+                  - title: Tracks
+                    url: https://tracks.franpolignano.com
+                    icon: mdi:earth
+                    alt-status-codes: [401, 403]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: glance
+  namespace: glance
+  labels:
+    app: glance
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: glance
+  template:
+    metadata:
+      labels:
+        app: glance
+    spec:
+      containers:
+        - name: glance
+          image: docker.io/glanceapp/glance:v0.8.8
+          env:
+            - name: TZ
+              value: America/New_York
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              memory: "32Mi"
+              cpu: "20m"
+            limits:
+              memory: "256Mi"
+              cpu: "500m"
+          volumeMounts:
+            - name: config
+              mountPath: /app/config
+      volumes:
+        - name: config
+          configMap:
+            name: glance
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: glance
+  namespace: glance
+spec:
+  selector:
+    app: glance
+  ports:
+    - port: 8080
+      targetPort: http
+      name: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: glance
+  namespace: glance
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: gateway-system
+  hostnames:
+    - glance.franpolignano.com
+  rules:
+    - backendRefs:
+        - name: glance
+          port: 8080

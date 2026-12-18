@@ -1,0 +1,119 @@
+# Homarr (homarr.dev) -- one of three dashboards on trial next to Heimdall
+# (with homepage and glance). Boards are built in the web UI and live in the
+# SQLite database on the homarr-appdata volume, not in git.
+#
+# Needs the out-of-band Secret homarr-secrets (not in git):
+#   kubectl -n homarr create secret generic homarr-secrets \
+#     --from-literal=SECRET_ENCRYPTION_KEY="$(openssl rand -hex 32)"
+# The key encrypts the integration credentials stored in the database: keep
+# the same key for as long as the volume lives. No NFS backup of the volume yet.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: homarr
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: homarr-appdata
+  namespace: homarr
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: homarr
+  namespace: homarr
+  labels:
+    app: homarr
+spec:
+  replicas: 1
+  # Recreate: appdata PVC is ReadWriteOnce (SQLite, single writer).
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: homarr
+  template:
+    metadata:
+      labels:
+        app: homarr
+    spec:
+      containers:
+        - name: homarr
+          image: ghcr.io/homarr-labs/homarr:v2.16.0
+          env:
+            - name: SECRET_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: homarr-secrets
+                  key: SECRET_ENCRYPTION_KEY
+            # TLS ends at the gateway: Homarr needs its public https origin.
+            - name: BASE_URL
+              value: https://homarr.franpolignano.com
+            # No docker socket in the pod.
+            - name: ENABLE_DOCKER
+              value: "false"
+            - name: TZ
+              value: America/New_York
+          ports:
+            - containerPort: 7575
+              name: http
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
+            limits:
+              memory: "1Gi"
+              cpu: "1"
+          volumeMounts:
+            - name: appdata
+              mountPath: /appdata
+      volumes:
+        - name: appdata
+          persistentVolumeClaim:
+            claimName: homarr-appdata
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: homarr
+  namespace: homarr
+spec:
+  selector:
+    app: homarr
+  ports:
+    - port: 7575
+      targetPort: http
+      name: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: homarr
+  namespace: homarr
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: gateway-system
+  hostnames:
+    - homarr.franpolignano.com
+  rules:
+    - backendRefs:
+        - name: homarr
+          port: 7575

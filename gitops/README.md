@@ -124,6 +124,7 @@ backups (anything too big or recreatable to keep on Ceph).
 | `weight-dashboard` | Withings body-composition dashboard (feeds `weight-exporter`) |
 | `steps-dashboard` | Garmin daily-steps dashboard (hourly Garmin Connect sync) |
 | `heimdall` | Homelab landing page |
+| `homepage`, `homarr`, `glance` | Dashboards on trial next to Heimdall (`homepage.`, `homarr.`, `glance.franpolignano.com`) |
 | `vaultwarden` | Self-hosted password manager (Bitwarden-compatible), internal-only |
 | `hamclock` | Ham radio wall dashboard (space weather, propagation, DX spots) |
 | `wavelog` | Amateur radio logbook (QSO logging, LoTW/QRZ sync) + MariaDB |

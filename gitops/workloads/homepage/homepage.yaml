@@ -1,0 +1,407 @@
+# Homepage (gethomepage.dev) -- one of three dashboards on trial next to
+# Heimdall (with homarr and glance). All config is the ConfigMap below; the
+# files are mounted with subPath, so after changing them restart the pod:
+#   kubectl -n homepage rollout restart deploy/homepage
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: homepage
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: homepage
+  namespace: homepage
+---
+# Read-only access for the cluster/node widget (and service discovery, if it
+# is ever switched on in kubernetes.yaml).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: homepage
+rules:
+  - apiGroups: [""]
+    resources: [namespaces, pods, nodes]
+    verbs: [get, list]
+  - apiGroups: [extensions, networking.k8s.io]
+    resources: [ingresses]
+    verbs: [get, list]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes, gateways]
+    verbs: [get, list]
+  - apiGroups: [metrics.k8s.io]
+    resources: [nodes, pods]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: homepage
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homepage
+subjects:
+  - kind: ServiceAccount
+    name: homepage
+    namespace: homepage
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: homepage
+  namespace: homepage
+data:
+  kubernetes.yaml: |
+    mode: cluster
+  docker.yaml: ""
+  custom.css: ""
+  custom.js: ""
+  settings.yaml: |
+    title: Fran's Homelab
+    theme: dark
+    color: slate
+    headerStyle: clean
+    statusStyle: dot
+    target: _blank
+    layout:
+      Media:
+        style: row
+        columns: 6
+      Downloads:
+        style: row
+        columns: 5
+      Infrastructure:
+        style: row
+        columns: 5
+      Tools:
+        style: row
+        columns: 4
+      Personal:
+        style: row
+        columns: 6
+  widgets.yaml: |
+    - kubernetes:
+        cluster:
+          show: true
+          cpu: true
+          memory: true
+          showLabel: true
+          label: cluster
+        nodes:
+          show: true
+          cpu: true
+          memory: true
+          showLabel: true
+    - search:
+        provider: duckduckgo
+        target: _blank
+    - datetime:
+        text_size: xl
+        format:
+          dateStyle: medium
+          timeStyle: short
+          hour12: true
+  bookmarks.yaml: |
+    - Links:
+        - GitHub repo:
+            - abbr: GH
+              href: https://github.com/franchyze923/frans-homelab
+  # Tiles are listed by hand. siteMonitor shows an up/down dot per tile.
+  # Live widgets (Plex, Sonarr, ...) need an API key each: add a `widget:`
+  # block here and keep the key in a Secret, not in this file.
+  services.yaml: |
+    - Media:
+        - Plex:
+            href: https://plex.franpolignano.com
+            icon: plex
+            description: Movies & TV
+            siteMonitor: https://plex.franpolignano.com
+        - Jellyfin:
+            href: https://jellyfin.franpolignano.com
+            icon: jellyfin
+            description: Movies & TV (open source)
+            siteMonitor: https://jellyfin.franpolignano.com
+        - Navidrome:
+            href: https://navidrome.franpolignano.com
+            icon: navidrome
+            description: Music
+            siteMonitor: https://navidrome.franpolignano.com
+        - Immich:
+            href: https://immich.franpolignano.com
+            icon: immich
+            description: Photos
+            siteMonitor: https://immich.franpolignano.com
+        - Overseerr:
+            href: https://overseerr.franpolignano.com
+            icon: overseerr
+            description: Media requests
+            siteMonitor: https://overseerr.franpolignano.com
+        - Tautulli:
+            href: https://tautulli.franpolignano.com
+            icon: tautulli
+            description: Plex stats
+            siteMonitor: https://tautulli.franpolignano.com
+    - Downloads:
+        - Sonarr:
+            href: https://sonarr.franpolignano.com
+            icon: sonarr
+            description: TV
+            siteMonitor: https://sonarr.franpolignano.com
+        - Radarr:
+            href: https://radarr.franpolignano.com
+            icon: radarr
+            description: Movies
+            siteMonitor: https://radarr.franpolignano.com
+        - Lidarr:
+            href: https://lidarr.franpolignano.com
+            icon: lidarr
+            description: Music
+            siteMonitor: https://lidarr.franpolignano.com
+        - SABnzbd:
+            href: https://sabnzbd.franpolignano.com
+            icon: sabnzbd
+            description: Usenet
+            siteMonitor: https://sabnzbd.franpolignano.com
+        - MeTube:
+            href: https://metube.franpolignano.com
+            icon: metube
+            description: Video downloader
+            siteMonitor: https://metube.franpolignano.com
+    - Infrastructure:
+        - Argo CD:
+            href: https://argocd.franpolignano.com
+            icon: argo-cd
+            description: GitOps
+            siteMonitor: https://argocd.franpolignano.com
+        - Longhorn:
+            href: https://longhorn.franpolignano.com
+            icon: longhorn
+            description: Block storage
+            siteMonitor: https://longhorn.franpolignano.com
+        - Grafana:
+            href: https://grafana.franpolignano.com
+            icon: grafana
+            description: Dashboards
+            siteMonitor: https://grafana.franpolignano.com
+        - Prometheus:
+            href: https://prometheus.franpolignano.com
+            icon: prometheus
+            description: Metrics
+            siteMonitor: https://prometheus.franpolignano.com
+        - Kibana:
+            href: https://kibana.franpolignano.com
+            icon: kibana
+            description: Logs
+            siteMonitor: https://kibana.franpolignano.com
+        - Keycloak:
+            href: https://keycloak.franpolignano.com
+            icon: keycloak
+            description: Single sign-on
+            siteMonitor: https://keycloak.franpolignano.com
+        - Frigate:
+            href: https://frigate.franpolignano.com
+            icon: frigate
+            description: Cameras
+            siteMonitor: https://frigate.franpolignano.com
+        - RustFS:
+            href: https://rustfs.franpolignano.com
+            icon: mdi-bucket
+            description: S3 storage
+            siteMonitor: https://rustfs.franpolignano.com
+        - Garage:
+            href: https://garage.franpolignano.com
+            icon: mdi-bucket-outline
+            description: S3 storage
+            siteMonitor: https://garage.franpolignano.com
+    - Tools:
+        - Vaultwarden:
+            href: https://vaultwarden.franpolignano.com
+            icon: vaultwarden
+            description: Passwords
+            siteMonitor: https://vaultwarden.franpolignano.com
+        - Gitea:
+            href: https://gitea.franpolignano.com
+            icon: gitea
+            description: Git
+            siteMonitor: https://gitea.franpolignano.com
+        - Forgejo:
+            href: https://forgejo.franpolignano.com
+            icon: forgejo
+            description: Git
+            siteMonitor: https://forgejo.franpolignano.com
+        - Open WebUI:
+            href: https://openwebui.franpolignano.com
+            icon: open-webui
+            description: Local LLMs
+            siteMonitor: https://openwebui.franpolignano.com
+        - Excalidraw:
+            href: https://excalidraw.franpolignano.com
+            icon: excalidraw
+            description: Whiteboard
+            siteMonitor: https://excalidraw.franpolignano.com
+        - GeoServer:
+            href: https://geoserver.franpolignano.com
+            icon: mdi-map
+            description: Maps
+            siteMonitor: https://geoserver.franpolignano.com
+        - HamClock:
+            href: https://hamclock.franpolignano.com
+            icon: mdi-radio-tower
+            description: Ham radio clock
+            siteMonitor: https://hamclock.franpolignano.com
+        - Wavelog:
+            href: https://wavelog.franpolignano.com
+            icon: mdi-radio-handheld
+            description: Ham radio log
+            siteMonitor: https://wavelog.franpolignano.com
+    - Personal:
+        - Family Tree:
+            href: https://family-tree.franpolignano.com
+            icon: mdi-family-tree
+            siteMonitor: https://family-tree.franpolignano.com
+        - Gift List:
+            href: https://gift-list.franpolignano.com
+            icon: mdi-gift
+            siteMonitor: https://gift-list.franpolignano.com
+        - Net Worth:
+            href: https://networth.franpolignano.com
+            icon: mdi-finance
+            siteMonitor: https://networth.franpolignano.com
+        - Steps:
+            href: https://steps.franpolignano.com
+            icon: mdi-shoe-print
+            siteMonitor: https://steps.franpolignano.com
+        - Weight:
+            href: https://weight-dashboard.franpolignano.com
+            icon: mdi-scale-bathroom
+            siteMonitor: https://weight-dashboard.franpolignano.com
+        - Tracks:
+            href: https://tracks.franpolignano.com
+            icon: mdi-earth
+            description: Strava globe
+            siteMonitor: https://tracks.franpolignano.com
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: homepage
+  namespace: homepage
+  labels:
+    app: homepage
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: homepage
+  template:
+    metadata:
+      labels:
+        app: homepage
+    spec:
+      serviceAccountName: homepage
+      containers:
+        - name: homepage
+          image: ghcr.io/gethomepage/homepage:v2.10.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          env:
+            - name: MY_POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            # Pod IP entry is what lets the kubelet probe through.
+            - name: HOMEPAGE_ALLOWED_HOSTS
+              value: "$(MY_POD_IP):3000,homepage.franpolignano.com"
+            - name: TZ
+              value: America/New_York
+          ports:
+            - containerPort: 3000
+              name: http
+          livenessProbe:
+            httpGet:
+              path: /api/healthcheck
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /api/healthcheck
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "50m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          volumeMounts:
+            - name: config
+              mountPath: /app/config/bookmarks.yaml
+              subPath: bookmarks.yaml
+            - name: config
+              mountPath: /app/config/custom.css
+              subPath: custom.css
+            - name: config
+              mountPath: /app/config/custom.js
+              subPath: custom.js
+            - name: config
+              mountPath: /app/config/docker.yaml
+              subPath: docker.yaml
+            - name: config
+              mountPath: /app/config/kubernetes.yaml
+              subPath: kubernetes.yaml
+            - name: config
+              mountPath: /app/config/services.yaml
+              subPath: services.yaml
+            - name: config
+              mountPath: /app/config/settings.yaml
+              subPath: settings.yaml
+            - name: config
+              mountPath: /app/config/widgets.yaml
+              subPath: widgets.yaml
+            - name: logs
+              mountPath: /app/config/logs
+      volumes:
+        - name: config
+          configMap:
+            name: homepage
+        - name: logs
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: homepage
+  namespace: homepage
+spec:
+  selector:
+    app: homepage
+  ports:
+    - port: 3000
+      targetPort: http
+      name: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: homepage
+  namespace: homepage
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: gateway-system
+  hostnames:
+    - homepage.franpolignano.com
+  rules:
+    - backendRefs:
+        - name: homepage
+          port: 3000
