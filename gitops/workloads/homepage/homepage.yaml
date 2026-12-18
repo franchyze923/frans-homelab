@@ -110,6 +110,8 @@ data:
             - abbr: GH
               href: https://github.com/franchyze923/frans-homelab
   # Tiles are listed by hand. siteMonitor shows an up/down dot per tile.
+  # A few monitors use a health path (or the in-cluster Service for SABnzbd,
+  # which rejects checks that come through the gateway) instead of the tile URL.
   # Live widgets (Plex, Sonarr, ...) need an API key each: add a `widget:`
   # block here and keep the key in a Secret, not in this file.
   services.yaml: |
@@ -143,28 +145,28 @@ data:
             href: https://tautulli.franpolignano.com
             icon: tautulli
             description: Plex stats
-            siteMonitor: https://tautulli.franpolignano.com
+            siteMonitor: https://tautulli.franpolignano.com/status
     - Downloads:
         - Sonarr:
             href: https://sonarr.franpolignano.com
             icon: sonarr
             description: TV
-            siteMonitor: https://sonarr.franpolignano.com
+            siteMonitor: https://sonarr.franpolignano.com/ping
         - Radarr:
             href: https://radarr.franpolignano.com
             icon: radarr
             description: Movies
-            siteMonitor: https://radarr.franpolignano.com
+            siteMonitor: https://radarr.franpolignano.com/ping
         - Lidarr:
             href: https://lidarr.franpolignano.com
             icon: lidarr
             description: Music
-            siteMonitor: https://lidarr.franpolignano.com
+            siteMonitor: https://lidarr.franpolignano.com/ping
         - SABnzbd:
             href: https://sabnzbd.franpolignano.com/sabnzbd/
             icon: sabnzbd
             description: Usenet
-            siteMonitor: https://sabnzbd.franpolignano.com/sabnzbd/
+            siteMonitor: http://sabnzbd.sabnzbd:8080/
         - MeTube:
             href: https://metube.franpolignano.com
             icon: metube
