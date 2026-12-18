@@ -8,6 +8,10 @@
 # can attach volumes over the network, but holds no data. The other
 # control-plane VMs and the M1 run nothing.
 #
+# NOTE: /var/lib/longhorn must stay intact on every Longhorn node even where
+# the data disk is elsewhere -- the engine binaries live there (see CHANGELOG
+# 2026-12-17 incident).
+#
 # Node labels (set by hand, not in Git):
 #   longhorn=true                               gpu-box, desktop-node, m5
 #   node.longhorn.io/create-default-disk=true   gpu-box, desktop-node

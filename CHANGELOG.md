@@ -6,6 +6,38 @@ forward, every change gets an entry here.
 
 ## 2026-12-17
 
+### VM memory rebalanced: gpu box 33 -> 64 GB, desktop node 32 -> 24 GB
+- **R720:** VM 107 `ubuntu24-gpu-box` to 64 GB (host has 188 GB; the two
+  retired workers had freed 32 GB). It now carries most workloads.
+- **Ryzen:** VM 100 `ubuntu-26-desktop-node` to 24 GB. The host (39 GB) was
+  overcommitted at 40 GB of VMs; now 32 GB, ~27 GB free on the host.
+- Each VM was drained, shut down, resized and started in turn, waiting for all
+  34 Longhorn volumes to be `healthy` in between.
+
+**Incident during this change (cause: the earlier temporary-disk cleanup).**
+On the desktop node Longhorn keeps its engine binaries in
+`/var/lib/longhorn/engine-binaries` (a hostPath, independent of where the data
+disk is). That path was on the temporary disk that was unmounted and deleted,
+so the instance-manager pod kept a dead mount: running volumes were fine but
+no new engine/replica process could start there (`fork/exec ... input/output
+error`). It only showed when the gpu box was drained and pods moved over:
+Immich, Jellyfin, Navidrome, Gitea and PostGIS were down ~25 min. No data
+loss -- the gpu-box replicas stayed healthy and Longhorn's instance-manager
+PDB refused the drain. Repaired in place (bind-mounted the good directory
+inside the instance-manager's mount namespace), then cleared for good by the
+desktop node's reboot.
+
+**Lessons**
+- Never unmount/remove whatever backs `/var/lib/longhorn` on a Longhorn node
+  while its instance-manager pod is running, even if no replicas live there.
+  On the desktop node that directory is now on the system disk; the data disk
+  is `/var/lib/longhorn-ssd`.
+- Longhorn does not rebuild or count replicas on a **cordoned** node: uncordon
+  before expecting replicas to come back, and expect `kubectl drain` to stall
+  on the instance-manager PDB if the *other* storage node is cordoned.
+- `qm shutdown` of these VMs can take longer than 3 minutes; don't chain the
+  next step on its exit code.
+
 ### Longhorn: gpu-box disk grown to match the Ryzen SSD
 VM 107 `scsi1` 400 -> 480 GB (`qm resize`, online `resize2fs`), so both data
 disks are ~470 GB. Reserve on the gpu-box disk lowered from 30% (117 GB) to
