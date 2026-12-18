@@ -1,0 +1,216 @@
+# Endurain — self-hosted Strava-style activity tracker, on trial.
+#   https://endurain.franpolignano.com
+#
+# It is a viewer, not the source of truth: activities are fed to it from the
+# original files the fitness app's garmin-sync archives (see ../fitness/).
+# Endurain's own Garmin and Strava links are deliberately not used.
+#
+# Out-of-band, not in git: Secret endurain-secrets (DB_PASSWORD,
+# POSTGRES_PASSWORD - same value -, SECRET_KEY, FERNET_KEY). See README.md.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: endurain
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: endurain-db
+  namespace: endurain
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: endurain-data
+  namespace: endurain
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: endurain-db
+  namespace: endurain
+  labels:
+    app: endurain-db
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: endurain-db
+  template:
+    metadata:
+      labels:
+        app: endurain-db
+    spec:
+      containers:
+        - name: postgres
+          image: docker.io/library/postgres:18.7
+          env:
+            - name: POSTGRES_DB
+              value: endurain
+            - name: POSTGRES_USER
+              value: endurain
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: endurain-secrets
+                  key: POSTGRES_PASSWORD
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - containerPort: 5432
+              name: postgres
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "endurain"]
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "50m"
+            limits:
+              memory: "1Gi"
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: endurain-db
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: endurain-db
+  namespace: endurain
+spec:
+  selector:
+    app: endurain-db
+  ports:
+    - port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: endurain
+  namespace: endurain
+  labels:
+    app: endurain
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: endurain
+  template:
+    metadata:
+      labels:
+        app: endurain
+    spec:
+      # The image runs as UID 1000; make the volume writable for it.
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: endurain
+          image: ghcr.io/endurain-project/endurain:v0.22.3
+          env:
+            - name: TZ
+              value: America/New_York
+            - name: ENDURAIN_HOST
+              value: https://endurain.franpolignano.com
+            # Behind the Cilium gateway, which connects from the pod network.
+            - name: BEHIND_PROXY
+              value: "true"
+            - name: TRUSTED_PROXIES
+              value: 10.0.0.0/8
+            - name: DB_HOST
+              value: endurain-db
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: endurain-secrets
+                  key: DB_PASSWORD
+            - name: SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: endurain-secrets
+                  key: SECRET_KEY
+            - name: FERNET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: endurain-secrets
+                  key: FERNET_KEY
+          ports:
+            - containerPort: 8080
+              name: http
+          volumeMounts:
+            - name: data
+              mountPath: /app/backend/data
+            - name: logs
+              mountPath: /app/backend/logs
+          # First start runs the database migrations.
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 15
+          resources:
+            requests:
+              memory: "384Mi"
+              cpu: "100m"
+            limits:
+              memory: "2Gi"
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: endurain-data
+        - name: logs
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: endurain
+  namespace: endurain
+spec:
+  selector:
+    app: endurain
+  ports:
+    - port: 8080
+      targetPort: http
+      name: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: endurain
+  namespace: endurain
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: gateway-system
+  hostnames:
+    - endurain.franpolignano.com
+  rules:
+    - backendRefs:
+        - name: endurain
+          port: 8080
