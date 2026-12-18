@@ -1,0 +1,585 @@
+# Garmin Connect -> fitness database, hourly, through Garmin's Personal API
+# (pull-only, read-only). What a run does is described at the top of the
+# script below. Tables and example queries: README.md.
+#
+# Needs the out-of-band Secret garmin-api (not in git), key GARMIN_API_KEY:
+# the personal key from Garmin Connect > Settings > Personal API token. Keys
+# expire (30 days to 1 year, chosen when created; Garmin emails a week
+# before): when the job logs "token exchange failed: HTTP 401", make a new
+# key and replace the Secret.
+#
+# Garmin publishes no rate limits, so the job is deliberately slow: 1.5 s
+# between requests, at most MAX_DOWNLOADS_PER_RUN activity files and
+# MAX_HEALTH_WINDOWS_PER_RUN history windows an hour, and a 3-hour pause if
+# Garmin ever answers 429. History fills in over the first day or so.
+#
+# No custom image: the two Python packages are installed (pinned) at start.
+#
+# Run it now:  kubectl -n fitness create job --from=cronjob/garmin-sync garmin-sync-now
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: garmin-sync-script
+  namespace: fitness
+data:
+  garmin_sync.py: |
+    """Garmin Connect (Personal API) -> fitness database.
+
+    Each run, in order, stopping early if Garmin rate-limits (429):
+      1. list activities (whole history on the first runs, then only recent ones)
+      2. download the original file of up to MAX_DOWNLOADS_PER_RUN activities that
+         do not have one yet (newest first), keep the zip on the NAS and load the
+         per-second records, laps and GPS track from the FIT file
+      3. health data: refresh the last days, then walk backwards through history
+         a few date windows per run
+
+    Everything is idempotent: re-running never duplicates rows.
+    """
+    import base64, datetime as dt, io, json, os, sys, time, zipfile
+    import urllib.request, urllib.error, urllib.parse
+
+    import psycopg
+    from psycopg.types.json import Jsonb
+    from garmin_fit_sdk import Decoder, Stream
+
+    BASE = os.environ.get("GARMIN_API_BASE", "https://personal.connectapi.garmin.com")
+    API_KEY = os.environ["GARMIN_API_KEY"]
+    ARCHIVE = os.environ.get("ARCHIVE_DIR", "/archive/raw")
+    MAX_DOWNLOADS = int(os.environ.get("MAX_DOWNLOADS_PER_RUN", "15"))
+    MAX_HEALTH_WINDOWS = int(os.environ.get("MAX_HEALTH_WINDOWS_PER_RUN", "6"))
+    HEALTH_REFRESH_HOURS = float(os.environ.get("HEALTH_REFRESH_HOURS", "6"))
+    GAP = float(os.environ.get("REQUEST_GAP_SECONDS", "1.5"))
+    SRC = "garmin"
+    SEMI = 180.0 / 2**31
+
+    SCHEMA = """
+    CREATE EXTENSION IF NOT EXISTS postgis;
+    CREATE TABLE IF NOT EXISTS activities (
+      source text NOT NULL, source_id text NOT NULL,
+      name text, sport text, start_time timestamptz, start_time_local timestamp,
+      duration_s double precision, moving_s double precision, elapsed_s double precision,
+      distance_m double precision, elev_gain_m double precision, elev_loss_m double precision,
+      avg_hr double precision, max_hr double precision, calories double precision,
+      avg_power double precision, avg_speed_ms double precision, max_speed_ms double precision,
+      steps integer, location text, device text,
+      summary jsonb NOT NULL,            -- the source's own summary, untouched
+      fit_session jsonb,                 -- session totals from the FIT file
+      file_status text,                  -- NULL = not fetched yet, ok, nofit, error
+      file_path text, file_error text, file_attempts integer NOT NULL DEFAULT 0,
+      file_synced_at timestamptz,
+      track geometry(LineString, 4326),
+      first_seen timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (source, source_id));
+    CREATE INDEX IF NOT EXISTS activities_start_idx ON activities (start_time);
+    CREATE INDEX IF NOT EXISTS activities_track_idx ON activities USING gist (track);
+    CREATE TABLE IF NOT EXISTS activity_points (
+      source text NOT NULL, source_id text NOT NULL, seq integer NOT NULL,
+      ts timestamptz, lat double precision, lon double precision,
+      altitude_m double precision, distance_m double precision, speed_ms double precision,
+      heart_rate smallint, cadence smallint, power integer, temperature_c real,
+      extra jsonb,                       -- every other named field in the record
+      PRIMARY KEY (source, source_id, seq),
+      FOREIGN KEY (source, source_id) REFERENCES activities ON DELETE CASCADE);
+    CREATE TABLE IF NOT EXISTS activity_laps (
+      source text NOT NULL, source_id text NOT NULL, lap integer NOT NULL,
+      start_time timestamptz, duration_s double precision, distance_m double precision,
+      avg_hr double precision, max_hr double precision, avg_speed_ms double precision,
+      elev_gain_m double precision, raw jsonb,
+      PRIMARY KEY (source, source_id, lap),
+      FOREIGN KEY (source, source_id) REFERENCES activities ON DELETE CASCADE);
+    CREATE TABLE IF NOT EXISTS health_raw (
+      source text NOT NULL, kind text NOT NULL, day date NOT NULL,
+      payload jsonb NOT NULL, fetched_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (source, kind, day));
+    CREATE TABLE IF NOT EXISTS sync_state (
+      key text PRIMARY KEY, value jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());
+    CREATE OR REPLACE VIEW daily_health AS
+    SELECT d.source, d.day,
+      (d.payload #>> '{movement,steps,value}')::int            AS steps,
+      (d.payload #>> '{movement,steps,distanceInMeters}')::float AS step_distance_m,
+      (d.payload #>> '{movement,floorsAscended}')::float       AS floors_up,
+      (d.payload #>> '{calories,burnedTotal}')::float          AS calories_total,
+      (d.payload #>> '{calories,burnedActive}')::float         AS calories_active,
+      (d.payload #>> '{heartRate,restingValue}')::int          AS resting_hr,
+      (d.payload #>> '{heartRate,minValue}')::int              AS min_hr,
+      (d.payload #>> '{heartRate,maxValue}')::int              AS max_hr,
+      (d.payload #>> '{intensityMinutes,moderate}')::int       AS intensity_min_moderate,
+      (d.payload #>> '{intensityMinutes,vigorous}')::int       AS intensity_min_vigorous,
+      NULLIF((d.payload #>> '{stress,avgLevel}')::int, -1)     AS stress_avg,
+      (d.payload #>> '{bodyBattery,maxValue}')::int            AS body_battery_max,
+      (d.payload #>> '{bodyBattery,minValue}')::int            AS body_battery_min,
+      (s.payload ->> 'sleepTimeSeconds')::int                  AS sleep_s,
+      (s.payload ->> 'deepSleepSeconds')::int                  AS sleep_deep_s,
+      (s.payload ->> 'lightSleepSeconds')::int                 AS sleep_light_s,
+      (s.payload ->> 'remSleepSeconds')::int                   AS sleep_rem_s,
+      (s.payload ->> 'awakeSleepSeconds')::int                 AS sleep_awake_s,
+      (s.payload #>> '{sleepScores,overall,value}')::int       AS sleep_score,
+      (h.payload ->> 'lastNightAvg')::int                      AS hrv_last_night,
+      (h.payload ->> 'weeklyAvg')::int                         AS hrv_weekly_avg,
+      h.payload ->> 'status'                                   AS hrv_status,
+      (v.payload #>> '{generic,vo2MaxPreciseValue}')::float    AS vo2max
+    FROM health_raw d
+    LEFT JOIN health_raw s ON s.source = d.source AND s.day = d.day AND s.kind = 'sleep'
+    LEFT JOIN health_raw h ON h.source = d.source AND h.day = d.day AND h.kind = 'hrv'
+    LEFT JOIN health_raw v ON v.source = d.source AND v.day = d.day AND v.kind = 'vo2max'
+    WHERE d.kind = 'daily_summary';
+    """
+
+
+    class RateLimited(Exception):
+        def __init__(self, retry_after):
+            self.retry_after = retry_after
+
+
+    def log(*a):
+        print(time.strftime("[%H:%M:%S]"), *a, flush=True)
+
+
+    # ---------------------------------------------------------------- state
+    def get_state(cur, key, default=None):
+        cur.execute("SELECT value FROM sync_state WHERE key = %s", (key,))
+        r = cur.fetchone()
+        return r[0] if r else default
+
+
+    def set_state(cur, key, value):
+        cur.execute("""INSERT INTO sync_state (key, value) VALUES (%s, %s)
+                       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()""",
+                    (key, Jsonb(value)))
+
+
+    # ---------------------------------------------------------------- http
+    _last = [0.0]
+    _token = [None]
+    _requests = [0]
+
+
+    def _http(method, url, headers):
+        wait = GAP - (time.time() - _last[0])
+        if wait > 0:
+            time.sleep(wait)
+        _last[0] = time.time()
+        _requests[0] += 1
+        req = urllib.request.Request(url, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            body = e.read()
+            if e.code == 429:
+                ra = e.headers.get("Retry-After")
+                raise RateLimited(int(ra) if ra and ra.isdigit() else 0)
+            return e.code, body
+
+
+    def new_token(cur):
+        code, body = _http("POST", BASE + "/personalapitoken-service/personal-api/personal-api-key/token",
+                           {"Authorization": "ApiKey " + API_KEY, "Accept": "*/*"})
+        if code != 200:
+            raise SystemExit(f"token exchange failed: HTTP {code} {body[:200]!r} "
+                             "(401 = key rejected or expired: make a new one in Garmin Connect)")
+        jwt = body.decode().strip()
+        p = jwt.split(".")[1]
+        exp = json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))["exp"]
+        set_state(cur, "garmin_token", {"jwt": jwt, "exp": exp})
+        cur.connection.commit()
+        log("new session token, valid until", dt.datetime.fromtimestamp(exp, dt.timezone.utc))
+        return jwt
+
+
+    def token(cur):
+        if _token[0] is None:
+            t = get_state(cur, "garmin_token")
+            # the token endpoint has its own, stricter limit: reuse until the last hour
+            _token[0] = t["jwt"] if t and t["exp"] - time.time() > 3600 else new_token(cur)
+        return _token[0]
+
+
+    def api(cur, path, accept="application/json"):
+        for attempt in (1, 2):
+            code, body = _http("GET", BASE + path, {"Authorization": "Bearer " + token(cur), "Accept": accept})
+            if code == 401 and attempt == 1:
+                _token[0] = new_token(cur)
+                continue
+            return code, body
+        return code, body
+
+
+    def api_json(cur, path):
+        code, body = api(cur, path)
+        if code == 204 or (code == 200 and not body.strip()):
+            return None
+        if code != 200:
+            log(f"  HTTP {code} for {path}: {body[:160]!r}")
+            return None
+        return json.loads(body)
+
+
+    # ---------------------------------------------------------------- activities
+    def upsert_activity(cur, a):
+        t = a.get("activityType") or {}
+        start = None
+        if a.get("beginTimestamp"):
+            start = dt.datetime.fromtimestamp(a["beginTimestamp"] / 1000, dt.timezone.utc)
+        elif a.get("startTimeGMT"):
+            start = dt.datetime.fromisoformat(a["startTimeGMT"].replace(" ", "T")).replace(tzinfo=dt.timezone.utc)
+        cur.execute("""
+          INSERT INTO activities (source, source_id, name, sport, start_time, start_time_local,
+            duration_s, moving_s, elapsed_s, distance_m, elev_gain_m, elev_loss_m, avg_hr, max_hr,
+            calories, avg_power, avg_speed_ms, max_speed_ms, steps, location, device, summary)
+          VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+          ON CONFLICT (source, source_id) DO UPDATE SET
+            name=EXCLUDED.name, sport=EXCLUDED.sport, start_time=EXCLUDED.start_time,
+            start_time_local=EXCLUDED.start_time_local, duration_s=EXCLUDED.duration_s,
+            moving_s=EXCLUDED.moving_s, elapsed_s=EXCLUDED.elapsed_s, distance_m=EXCLUDED.distance_m,
+            elev_gain_m=EXCLUDED.elev_gain_m, elev_loss_m=EXCLUDED.elev_loss_m, avg_hr=EXCLUDED.avg_hr,
+            max_hr=EXCLUDED.max_hr, calories=EXCLUDED.calories, avg_power=EXCLUDED.avg_power,
+            avg_speed_ms=EXCLUDED.avg_speed_ms, max_speed_ms=EXCLUDED.max_speed_ms, steps=EXCLUDED.steps,
+            location=EXCLUDED.location, device=EXCLUDED.device, summary=EXCLUDED.summary, updated_at=now()
+          WHERE activities.summary IS DISTINCT FROM EXCLUDED.summary""",
+          (SRC, str(a["activityId"]), a.get("activityName"), t.get("typeKey"), start,
+           a.get("startTimeLocal"), a.get("duration"), a.get("movingDuration"), a.get("elapsedDuration"),
+           a.get("distance"), a.get("elevationGain"), a.get("elevationLoss"), a.get("averageHR"),
+           a.get("maxHR"), a.get("calories"), a.get("avgPower"), a.get("averageSpeed"), a.get("maxSpeed"),
+           a.get("steps"), a.get("locationName"), a.get("manufacturer"), Jsonb(a)))
+
+
+    def list_activities(cur):
+        done = get_state(cur, "garmin_activity_backfill", {"done": False, "offset": 0})
+        if not done["done"]:
+            # oldest first, so the offset stays valid while new activities arrive
+            offset, pages = done["offset"], 0
+            while pages < 40:
+                page = api_json(cur, f"/activitylist-service/activities/search/activities"
+                                     f"?start={offset}&limit=99&sortOrder=asc") or []
+                for a in page:
+                    upsert_activity(cur, a)
+                offset += len(page)
+                pages += 1
+                finished = len(page) < 99
+                set_state(cur, "garmin_activity_backfill", {"done": finished, "offset": offset})
+                cur.connection.commit()
+                log(f"activity history: {offset} listed so far")
+                if finished:
+                    break
+            return
+        cur.execute("SELECT (max(start_time_local)::date - 7) FROM activities WHERE source = %s", (SRC,))
+        since = cur.fetchone()[0] or dt.date(2000, 1, 1)
+        offset, n = 0, 0
+        while True:
+            page = api_json(cur, f"/activitylist-service/activities/search/activities"
+                                 f"?start={offset}&limit=99&sortOrder=asc&startDate={since}") or []
+            for a in page:
+                upsert_activity(cur, a)
+            n += len(page)
+            offset += len(page)
+            if len(page) < 99:
+                break
+        cur.connection.commit()
+        log(f"activities since {since}: {n} checked")
+
+
+    def clean(v):
+        """FIT values -> JSON-safe."""
+        if isinstance(v, dt.datetime):
+            return v.isoformat()
+        if isinstance(v, (bytes, bytearray)):
+            return v.hex()
+        if isinstance(v, dict):
+            return {str(k): clean(x) for k, x in v.items()}
+        if isinstance(v, (list, tuple)):
+            return [clean(x) for x in v]
+        if isinstance(v, float) and v != v:
+            return None
+        return v
+
+
+    def named(d):
+        return {k: clean(v) for k, v in d.items() if isinstance(k, str)}
+
+
+    CORE = {"timestamp", "position_lat", "position_long", "enhanced_altitude", "altitude", "distance",
+            "enhanced_speed", "speed", "heart_rate", "cadence", "power", "temperature"}
+
+
+    def load_fit(cur, sid, data):
+        messages, errors = Decoder(Stream.from_byte_array(bytearray(data))).read()
+        recs = messages.get("record_mesgs", [])
+        cur.execute("DELETE FROM activity_points WHERE source=%s AND source_id=%s", (SRC, sid))
+        cur.execute("DELETE FROM activity_laps WHERE source=%s AND source_id=%s", (SRC, sid))
+        coords = []
+        with cur.copy("""COPY activity_points (source, source_id, seq, ts, lat, lon, altitude_m, distance_m,
+                         speed_ms, heart_rate, cadence, power, temperature_c, extra) FROM STDIN""") as cp:
+            for i, r in enumerate(recs):
+                lat, lon = r.get("position_lat"), r.get("position_long")
+                lat = lat * SEMI if isinstance(lat, int) else None
+                lon = lon * SEMI if isinstance(lon, int) else None
+                if lat is not None and lon is not None and abs(lat) <= 90 and abs(lon) <= 180:
+                    coords.append((lon, lat))
+                else:
+                    lat = lon = None
+                extra = {k: clean(v) for k, v in r.items() if isinstance(k, str) and k not in CORE}
+                alt = r.get("enhanced_altitude", r.get("altitude"))
+                spd = r.get("enhanced_speed", r.get("speed"))
+                cp.write_row((SRC, sid, i, r.get("timestamp"), lat, lon, alt, r.get("distance"), spd,
+                              r.get("heart_rate"), r.get("cadence"), r.get("power"), r.get("temperature"),
+                              Jsonb(extra) if extra else None))
+        for i, lap in enumerate(messages.get("lap_mesgs", [])):
+            cur.execute("""INSERT INTO activity_laps (source, source_id, lap, start_time, duration_s, distance_m,
+                           avg_hr, max_hr, avg_speed_ms, elev_gain_m, raw) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        (SRC, sid, i, lap.get("start_time"), lap.get("total_timer_time"), lap.get("total_distance"),
+                         lap.get("avg_heart_rate"), lap.get("max_heart_rate"),
+                         lap.get("enhanced_avg_speed", lap.get("avg_speed")), lap.get("total_ascent"),
+                         Jsonb(named(lap))))
+        sess = messages.get("session_mesgs", [])
+        wkt = None
+        if len(coords) >= 2:
+            wkt = "LINESTRING(" + ",".join(f"{x:.7f} {y:.7f}" for x, y in coords) + ")"
+        cur.execute("""UPDATE activities SET fit_session=%s,
+                       track = CASE WHEN %s::text IS NULL THEN NULL ELSE ST_GeomFromText(%s, 4326) END
+                       WHERE source=%s AND source_id=%s""",
+                    (Jsonb([named(s) for s in sess]) if sess else None, wkt, wkt, SRC, sid))
+        return len(recs), len(coords), errors
+
+
+    def download_files(cur):
+        cur.execute("""SELECT source_id, start_time_local FROM activities
+                       WHERE source=%s AND (file_status IS NULL OR (file_status='error' AND file_attempts < 3))
+                       ORDER BY start_time DESC NULLS LAST LIMIT %s""", (SRC, MAX_DOWNLOADS))
+        todo = cur.fetchall()
+        for sid, start in todo:
+            year = str(start.year) if start else "unknown"
+            status, path, err, info = "error", None, None, ""
+            try:
+                code, body = api(cur, f"/download-service/files/activity/{sid}",
+                                 "application/zip, application/x-zip-compressed, application/octet-stream")
+                if code != 200:
+                    err = f"download HTTP {code}"
+                else:
+                    d = os.path.join(ARCHIVE, SRC, year)
+                    os.makedirs(d, exist_ok=True)
+                    path = os.path.join(d, f"{sid}.zip")
+                    with open(path + ".partial", "wb") as f:
+                        f.write(body)
+                    os.replace(path + ".partial", path)
+                    z = zipfile.ZipFile(io.BytesIO(body))
+                    fits = [n for n in z.namelist() if n.lower().endswith(".fit")]
+                    if not fits:
+                        status, err = "nofit", "no .fit in archive: " + ",".join(z.namelist())[:200]
+                    else:
+                        with cur.connection.transaction():
+                            n, g, errors = load_fit(cur, sid, z.read(fits[0]))
+                        status, info = "ok", f"{n} records, {g} with GPS"
+                        if errors:
+                            err = ("decoder: " + "; ".join(str(e) for e in errors))[:300]
+            except RateLimited:
+                raise
+            except Exception as e:  # one bad file must not stop the run
+                err = f"{type(e).__name__}: {e}"[:300]
+            cur.execute("""UPDATE activities SET file_status=%s, file_path=COALESCE(%s, file_path), file_error=%s,
+                           file_attempts=file_attempts+1, file_synced_at=now() WHERE source=%s AND source_id=%s""",
+                        (status, path, err, SRC, sid))
+            cur.connection.commit()
+            log(f"  {start} {sid}: {status} {info} {err or ''}")
+        cur.execute("SELECT count(*) FILTER (WHERE file_status IS NULL), count(*) FROM activities WHERE source=%s", (SRC,))
+        left, total = cur.fetchone()
+        log(f"files: {len(todo)} fetched this run, {left} of {total} activities still waiting")
+
+
+    # ---------------------------------------------------------------- health
+    def put_health(cur, kind, day, payload):
+        if not day:
+            return
+        cur.execute("""INSERT INTO health_raw (source, kind, day, payload) VALUES (%s,%s,%s,%s)
+                       ON CONFLICT (source, kind, day) DO UPDATE SET payload=EXCLUDED.payload, fetched_at=now()
+                       WHERE health_raw.payload IS DISTINCT FROM EXCLUDED.payload""",
+                    (SRC, kind, str(day)[:10], Jsonb(payload)))
+
+
+    def h_daily(cur, s, e):
+        j = api_json(cur, f"/usersummary-service/v2/dailysummaries?startDate={s}&endDate={e}") or {}
+        n = 0
+        for x in j.get("data", []):
+            if x.get("includesWellnessData") or x.get("includesActivityData"):
+                put_health(cur, "daily_summary", x.get("calendarDate"), x)
+                n += 1
+        return n
+
+
+    def h_sleep(cur, s, e):
+        j = api_json(cur, f"/sleep-service/sleep/dailySleepSummariesByDate?startDate={s}&endDate={e}") or []
+        if isinstance(j, dict):
+            j = next((v for v in j.values() if isinstance(v, list)), [])
+        n = 0
+        for x in j:
+            if x.get("sleepTimeSeconds") or x.get("sleepStartTimestampGMT"):
+                put_health(cur, "sleep", x.get("calendarDate"), x)
+                n += 1
+        return n
+
+
+    def h_hrv(cur, s, e):
+        j = api_json(cur, f"/hrv-service/hrv/daily/{s}/{e}") or {}
+        for x in j.get("hrvSummaries", []):
+            put_health(cur, "hrv", x.get("calendarDate"), x)
+        return len(j.get("hrvSummaries", []))
+
+
+    def h_weight(cur, s, e):
+        j = api_json(cur, f"/weight-service/weight/range/{s}/{e}?includeAll=true") or {}
+        for x in j.get("dailyWeightSummaries", []):
+            put_health(cur, "weight", x.get("summaryDate"), x)
+        return len(j.get("dailyWeightSummaries", []))
+
+
+    def h_vo2(cur, s, e):
+        j = api_json(cur, f"/metrics-service/metrics/maxmet/daily/{s}/{e}") or []
+        n = 0
+        for x in j:
+            day = next((v.get("calendarDate") for v in x.values() if isinstance(v, dict) and v.get("calendarDate")), None)
+            if day:
+                put_health(cur, "vo2max", day, x)
+                n += 1
+        return n
+
+
+    # kind -> (fetcher, days per request; Garmin's documented maximum or less)
+    HEALTH = {"daily_summary": (h_daily, 180), "sleep": (h_sleep, 28), "hrv": (h_hrv, 28),
+              "weight": (h_weight, 180), "vo2max": (h_vo2, 180)}
+
+
+    def sync_health(cur):
+        today = dt.date.today()
+        last = get_state(cur, "garmin_health_refresh", {"at": 0})["at"]
+        if time.time() - last >= HEALTH_REFRESH_HOURS * 3600:
+            s = today - dt.timedelta(days=4)
+            got = {k: f(cur, s, today) for k, (f, _) in HEALTH.items()}
+            set_state(cur, "garmin_health_refresh", {"at": time.time()})
+            cur.connection.commit()
+            log("health, last 5 days:", got)
+        # history: walk each kind backwards, stopping a month before the first activity
+        cur.execute("SELECT (min(start_time_local)::date - 30) FROM activities WHERE source=%s", (SRC,))
+        floor = cur.fetchone()[0]
+        back = get_state(cur, "garmin_activity_backfill", {"done": False})
+        if not floor or not back["done"]:
+            return
+        cursors = get_state(cur, "garmin_health_backfill", {})
+        budget = MAX_HEALTH_WINDOWS
+        while budget > 0:
+            progressed = False
+            for kind, (f, days) in HEALTH.items():
+                end = dt.date.fromisoformat(cursors.get(kind, str(today - dt.timedelta(days=5))))
+                if end < floor or budget <= 0:
+                    continue
+                start = max(end - dt.timedelta(days=days - 1), floor)
+                n = f(cur, start, end)
+                cursors[kind] = str(start - dt.timedelta(days=1))
+                set_state(cur, "garmin_health_backfill", cursors)
+                cur.connection.commit()
+                log(f"health history {kind} {start}..{end}: {n} days")
+                budget -= 1
+                progressed = True
+            if not progressed:
+                break
+
+
+    def main():
+        with psycopg.connect("") as conn:   # PGHOST/PGUSER/PGPASSWORD/PGDATABASE
+            cur = conn.cursor()
+            cur.execute(SCHEMA)
+            conn.commit()
+            pause = get_state(cur, "garmin_backoff_until", {"at": 0})["at"]
+            if time.time() < pause:
+                log("rate-limited earlier: paused until",
+                    dt.datetime.fromtimestamp(pause, dt.timezone.utc), "- nothing done")
+                return
+            try:
+                list_activities(cur)
+                download_files(cur)
+                sync_health(cur)
+            except RateLimited as e:
+                conn.rollback()
+                wait = max(e.retry_after, 3 * 3600)
+                set_state(cur, "garmin_backoff_until", {"at": time.time() + wait})
+                conn.commit()
+                log(f"Garmin said slow down (429): pausing {wait // 60} minutes")
+            log(f"done, {_requests[0]} requests to Garmin this run")
+
+
+    if __name__ == "__main__":
+        main()
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: garmin-sync
+  namespace: fitness
+spec:
+  schedule: "7 * * * *"
+  timeZone: America/New_York
+  # Forbid: two runs must never share the token cache or the same downloads.
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 1800
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: sync
+              image: docker.io/library/python:3.13-slim
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -e
+                  pip install --no-cache-dir --quiet --disable-pip-version-check \
+                    garmin-fit-sdk==21.223.0 "psycopg[binary]==3.3.10"
+                  exec python /scripts/garmin_sync.py
+              env:
+                - name: GARMIN_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: garmin-api
+                      key: GARMIN_API_KEY
+                - name: PGHOST
+                  value: fitness-db
+                - name: PGDATABASE
+                  value: fitness
+                - name: PGUSER
+                  value: fitness
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: fitness-db
+                      key: POSTGRES_PASSWORD
+                - name: ARCHIVE_DIR
+                  value: /archive/raw
+                - name: MAX_DOWNLOADS_PER_RUN
+                  value: "20"
+                - name: MAX_HEALTH_WINDOWS_PER_RUN
+                  value: "6"
+                - name: TZ
+                  value: America/New_York
+              resources:
+                requests:
+                  memory: "128Mi"
+                  cpu: "50m"
+                limits:
+                  memory: "1Gi"
+              volumeMounts:
+                - name: script
+                  mountPath: /scripts
+                - name: archive
+                  mountPath: /archive
+          volumes:
+            - name: script
+              configMap:
+                name: garmin-sync-script
+            - name: archive
+              persistentVolumeClaim:
+                claimName: fitness-archive
