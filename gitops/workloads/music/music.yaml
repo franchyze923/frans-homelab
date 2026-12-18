@@ -249,35 +249,6 @@ spec:
       labels:
         app: navidrome
     spec:
-      # Prefer the M5 (arm64; all images here are multi-arch): it keeps this app
-      # up if the R720 is down. Falls back to an amd64 worker if the M5 is
-      # down, never to the other control-plane nodes.
-      tolerations:
-        - key: arch
-          operator: Equal
-          value: arm64
-          effect: NoSchedule
-        - key: node-role.kubernetes.io/control-plane
-          operator: Exists
-          effect: NoSchedule
-      affinity:
-        nodeAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            nodeSelectorTerms:
-              - matchExpressions:
-                  - key: hardware
-                    operator: In
-                    values: [m5]
-              - matchExpressions:
-                  - key: node-role.kubernetes.io/control-plane
-                    operator: DoesNotExist
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              preference:
-                matchExpressions:
-                  - key: hardware
-                    operator: In
-                    values: [m5]
       initContainers:
         - name: restore-data
           image: busybox:latest
@@ -446,15 +417,6 @@ spec:
     spec:
       template:
         spec:
-          # Must follow the app onto the tainted M5 (podAffinity below).
-          tolerations:
-            - key: arch
-              operator: Equal
-              value: arm64
-              effect: NoSchedule
-            - key: node-role.kubernetes.io/control-plane
-              operator: Exists
-              effect: NoSchedule
           restartPolicy: OnFailure
           # navidrome-data is RWO RBD — backup must co-locate with navidrome
           affinity:

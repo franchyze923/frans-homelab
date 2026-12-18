@@ -4,6 +4,18 @@ All notable changes to the homelab are recorded here — both **cluster**
 (provisioning, nodes, storage) and **GitOps** (apps). Newest first. Going
 forward, every change gets an entry here.
 
+## 2026-12-18
+
+### M5 batch 2 moved back, plus Keycloak (M5 is memory-limited)
+`heimdall`, `forgejo`, `gitea`, `navidrome`, `tautulli`, `overseerr` (moved to
+the M5 a few hours earlier) and `keycloak` (first batch) are back on the amd64
+workers: their M5 tolerations/affinity are removed. Reason: the M5 VM has only
+6 GB (cut from 8 GB because the Mac host swaps) and is a control-plane node
+(API server ~1 GB); it was at ~72% memory with no swap and limits at 228%.
+Still on the M5: `vaultwarden`, `grafana`, `wavelog` (+db), `hamclock`.
+Rule: do not add workloads to the M5 without checking its real memory first;
+unlike the Proxmox VMs it cannot simply be grown.
+
 ## 2026-12-17
 
 ### Second batch of apps moved to the M5
