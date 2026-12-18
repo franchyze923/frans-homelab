@@ -67,6 +67,35 @@ spec:
       labels:
         app: gitea
     spec:
+      # Prefer the M5 (arm64; all images here are multi-arch): it keeps this app
+      # up if the R720 is down. Falls back to an amd64 worker if the M5 is
+      # down, never to the other control-plane nodes.
+      tolerations:
+        - key: arch
+          operator: Equal
+          value: arm64
+          effect: NoSchedule
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: hardware
+                    operator: In
+                    values: [m5]
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: hardware
+                    operator: In
+                    values: [m5]
       containers:
         - name: gitea
           # Pinned: gitea runs one-way DB migrations; bump deliberately.
@@ -109,6 +138,15 @@ spec:
     spec:
       template:
         spec:
+          # Must follow the app onto the tainted M5 (podAffinity below).
+          tolerations:
+            - key: arch
+              operator: Equal
+              value: arm64
+              effect: NoSchedule
+            - key: node-role.kubernetes.io/control-plane
+              operator: Exists
+              effect: NoSchedule
           restartPolicy: OnFailure
           # gitea-data is RWO Ceph RBD since 2026-07-07: it can only attach to
           # one node, so the backup pod must land where gitea is running.

@@ -102,6 +102,35 @@ spec:
       labels:
         app: metube
     spec:
+      # Prefer the M5 (arm64; all images here are multi-arch): it keeps this app
+      # up if the R720 is down. Falls back to an amd64 worker if the M5 is
+      # down, never to the other control-plane nodes.
+      tolerations:
+        - key: arch
+          operator: Equal
+          value: arm64
+          effect: NoSchedule
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: hardware
+                    operator: In
+                    values: [m5]
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: hardware
+                    operator: In
+                    values: [m5]
       initContainers:
         - name: restore-config
           image: busybox:latest
@@ -141,7 +170,7 @@ spec:
               cpu: "250m"
             limits:
               memory: "4Gi"
-              cpu: "2"
+              cpu: "1"   # capped: the M5 is also an etcd member
       volumes:
         - name: config
           persistentVolumeClaim:
@@ -196,6 +225,15 @@ spec:
     spec:
       template:
         spec:
+          # Must follow the app onto the tainted M5 (podAffinity below).
+          tolerations:
+            - key: arch
+              operator: Equal
+              value: arm64
+              effect: NoSchedule
+            - key: node-role.kubernetes.io/control-plane
+              operator: Exists
+              effect: NoSchedule
           restartPolicy: OnFailure
           affinity:
             podAffinity:

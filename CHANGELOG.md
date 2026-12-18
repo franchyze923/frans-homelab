@@ -6,6 +6,17 @@ forward, every change gets an entry here.
 
 ## 2026-12-17
 
+### Second batch of apps moved to the M5
+`heimdall`, `forgejo`, `gitea`, `navidrome`, `tautulli`, `overseerr`, `metube`
+(~1.1 GB RAM together; all images verified amd64+arm64). Same pattern as the
+first batch: tolerations for the M5's two taints, required affinity "M5 or any
+non-control-plane node", preferred M5; the backup CronJobs got the tolerations
+too (they follow the app via podAffinity). MeTube's CPU limit lowered 2 -> 1
+because the M5 is an etcd member. Main benefit is resilience, not speed: an
+app on the M5 survives an R720 outage (its volume keeps the Ryzen replica).
+Volumes attached on the M5 do all I/O over the network (no local replica).
+Not moved: the *arr apps and SABnzbd (need more RAM on the M5 VM first).
+
 ### VM memory rebalanced: gpu box 33 -> 64 GB, desktop node 32 -> 24 GB
 - **R720:** VM 107 `ubuntu24-gpu-box` to 64 GB (host has 188 GB; the two
   retired workers had freed 32 GB). It now carries most workloads.
