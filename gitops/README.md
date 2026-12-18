@@ -123,6 +123,7 @@ backups (anything too big or recreatable to keep on Ceph).
 | `open-webui` | Chat UI + `ollama` (runs on the GPU) |
 | `weight-dashboard` | Withings body-composition dashboard (feeds `weight-exporter`) |
 | `steps-dashboard` | Garmin daily-steps dashboard (hourly Garmin Connect sync) |
+| `fitness` | My own exercise + health database (Postgres/PostGIS), filled hourly from the Garmin Personal API; original files on the NAS |
 | `heimdall` | Homelab landing page |
 | `homepage`, `homarr`, `glance` | Dashboards on trial next to Heimdall (`homepage.`, `homarr.`, `glance.franpolignano.com`) |
 | `vaultwarden` | Self-hosted password manager (Bitwarden-compatible), internal-only |

@@ -6,6 +6,16 @@ forward, every change gets an entry here.
 
 ## 2026-12-18
 
+### Fitness database (fresh start for exercise data)
+New app `fitness` (`apps/fitness.yaml`, `workloads/fitness/`): Postgres 17 +
+PostGIS on a 20 Gi Longhorn volume, reachable on the LAN at
+`192.168.40.201:5432`. The hourly `garmin-sync` CronJob pulls activities,
+their original FIT files and daily health data through Garmin's Personal API
+(read-only key in the out-of-band Secret `garmin-api`); the original files
+are kept on the NAS under `FranArchives/fitness/raw` and the database is
+dumped there nightly as dated files (30 kept). Independent of the old Strava
+tables in `geoserver`'s PostGIS, which are left as they were.
+
 ### Three dashboards on trial next to Heimdall
 New apps `homepage` (gethomepage `v2.10.0`), `homarr` (`v2.16.0`) and
 `glance` (`v0.8.8`), all pinned, at `homepage.`, `homarr.` and
