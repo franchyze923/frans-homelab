@@ -49,6 +49,10 @@ data:
     MAX_HEALTH_WINDOWS = int(os.environ.get("MAX_HEALTH_WINDOWS_PER_RUN", "6"))
     HEALTH_REFRESH_HOURS = float(os.environ.get("HEALTH_REFRESH_HOURS", "6"))
     GAP = float(os.environ.get("REQUEST_GAP_SECONDS", "1.5"))
+    # Optional: also hand each archived activity file to Endurain (a viewer).
+    ENDURAIN_URL = os.environ.get("ENDURAIN_URL", "").rstrip("/")
+    ENDURAIN_KEY = os.environ.get("ENDURAIN_API_KEY", "")
+    MAX_ENDURAIN = int(os.environ.get("MAX_ENDURAIN_UPLOADS_PER_RUN", "40"))
     SRC = "garmin"
     SEMI = 180.0 / 2**31
 
@@ -484,26 +488,106 @@ data:
                 break
 
 
+    ENDURAIN_SCHEMA = """
+    ALTER TABLE activities ADD COLUMN IF NOT EXISTS endurain_status text;  -- NULL = not sent, ok, failed
+    ALTER TABLE activities ADD COLUMN IF NOT EXISTS endurain_id text;      -- Endurain's activity id(s)
+    ALTER TABLE activities ADD COLUMN IF NOT EXISTS endurain_error text;
+    """
+
+
+    def _endurain(method, path, body=None, headers=None):
+        h = {"X-API-Key": ENDURAIN_KEY, "Accept": "application/json", **(headers or {})}
+        req = urllib.request.Request(ENDURAIN_URL + path, data=body, method=method, headers=h)
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                return r.status, dict(r.headers), r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, dict(e.headers), e.read()
+
+
+    def feed_endurain(cur):
+        """Upload archived .fit files Endurain has not seen. The archive stays the master copy."""
+        if not (ENDURAIN_URL and ENDURAIN_KEY):
+            return
+        cur.execute(ENDURAIN_SCHEMA)
+        cur.connection.commit()
+        cur.execute("""SELECT source_id, file_path FROM activities
+                       WHERE source=%s AND file_status='ok' AND endurain_status IS NULL AND file_path IS NOT NULL
+                       ORDER BY start_time LIMIT %s""", (SRC, MAX_ENDURAIN))
+        todo = cur.fetchall()
+        sent = 0
+        for sid, path in todo:
+            try:
+                z = zipfile.ZipFile(path)
+                fit = next(n for n in z.namelist() if n.lower().endswith(".fit"))
+                data = z.read(fit)
+                b = "----fitness" + sid
+                body = (f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="garmin-{sid}.fit"\r\n'
+                        f'Content-Type: application/octet-stream\r\n\r\n').encode() + data + f"\r\n--{b}--\r\n".encode()
+                code, hdr, out = _endurain("POST", "/api/v1/activities/upload", body,
+                                           {"Content-Type": f"multipart/form-data; boundary={b}",
+                                            "Idempotency-Key": f'"garmin-{sid}"'})
+                if code == 429:
+                    log(f"endurain: asked to slow down (429, retry after {hdr.get('Retry-After')}s); rest next run")
+                    break
+                if code not in (200, 201, 202):
+                    status, eid, err = "failed", None, f"upload HTTP {code}: {out[:200].decode(errors='replace')}"
+                else:
+                    job = json.loads(out)
+                    for _ in range(60):
+                        if job.get("status") in ("succeeded", "failed"):
+                            break
+                        time.sleep(2)
+                        c2, _h, o2 = _endurain("GET", f"/api/v1/jobs/{job['id']}")
+                        if c2 == 200:
+                            job = json.loads(o2)
+                    if job.get("status") == "succeeded":
+                        status, eid, err = "ok", ",".join(job.get("activity_ids") or []) or None, None
+                    elif job.get("status") == "failed":
+                        status, eid, err = "failed", None, f"job failed: {job.get('error_code')}"
+                    else:
+                        log(f"endurain: {sid} still {job.get('status')} after 2 min; will check again next run")
+                        break
+            except (urllib.error.URLError, OSError) as e:   # Endurain or the archive unreachable: retry next run
+                log(f"endurain: {type(e).__name__}: {e}; rest next run")
+                break
+            except Exception as e:
+                status, eid, err = "failed", None, f"{type(e).__name__}: {e}"[:300]
+            cur.execute("UPDATE activities SET endurain_status=%s, endurain_id=%s, endurain_error=%s WHERE source=%s AND source_id=%s",
+                        (status, eid, err, SRC, sid))
+            cur.connection.commit()
+            sent += 1
+            if err:
+                log(f"  endurain {sid}: {status} {err}")
+            time.sleep(0.5)
+        cur.execute("""SELECT count(*) FILTER (WHERE endurain_status='ok'), count(*) FILTER (WHERE endurain_status='failed'),
+                              count(*) FROM activities WHERE source=%s""", (SRC,))
+        ok, failed, total = cur.fetchone()
+        log(f"endurain: {sent} sent this run; {ok} of {total} activities there, {failed} failed")
+
+
     def main():
         with psycopg.connect("") as conn:   # PGHOST/PGUSER/PGPASSWORD/PGDATABASE
             cur = conn.cursor()
             cur.execute(SCHEMA)
             conn.commit()
             pause = get_state(cur, "garmin_backoff_until", {"at": 0})["at"]
-            if time.time() < pause:
-                log("rate-limited earlier: paused until",
-                    dt.datetime.fromtimestamp(pause, dt.timezone.utc), "- nothing done")
-                return
             try:
-                list_activities(cur)
-                download_files(cur)
-                sync_health(cur)
+                if time.time() < pause:
+                    log("rate-limited earlier: paused until",
+                        dt.datetime.fromtimestamp(pause, dt.timezone.utc), "- no Garmin calls")
+                else:
+                    list_activities(cur)
+                    download_files(cur)
+                    sync_health(cur)
             except RateLimited as e:
                 conn.rollback()
                 wait = max(e.retry_after, 3 * 3600)
                 set_state(cur, "garmin_backoff_until", {"at": time.time() + wait})
                 conn.commit()
                 log(f"Garmin said slow down (429): pausing {wait // 60} minutes")
+            conn.commit()
+            feed_endurain(cur)
             log(f"done, {_requests[0]} requests to Garmin this run")
 
 
@@ -567,6 +651,17 @@ spec:
                 # dashboard shows today's count from this database.
                 - name: HEALTH_REFRESH_HOURS
                   value: "0.5"
+                # Also hand each archived file to Endurain (viewer; see
+                # ../endurain/). Key: out-of-band Secret endurain-api. Optional:
+                # without the Secret this step is skipped.
+                - name: ENDURAIN_URL
+                  value: http://endurain.endurain:8080
+                - name: ENDURAIN_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: endurain-api
+                      key: API_KEY
+                      optional: true
                 - name: TZ
                   value: America/New_York
               resources:
