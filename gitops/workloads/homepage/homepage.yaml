@@ -492,13 +492,22 @@ spec:
           ports:
             - containerPort: 3000
               name: http
+          # The first requests after a start are slow (everything compiles and
+          # every widget is fetched): give it up to 3 minutes before liveness applies.
+          startupProbe:
+            httpGet:
+              path: /api/healthcheck
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 36
           livenessProbe:
             httpGet:
               path: /api/healthcheck
               port: http
-            initialDelaySeconds: 10
-            periodSeconds: 15
-            timeoutSeconds: 5
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 4
           readinessProbe:
             httpGet:
               path: /api/healthcheck
@@ -511,7 +520,7 @@ spec:
               cpu: "50m"
             limits:
               memory: "512Mi"
-              cpu: "500m"
+              cpu: "2"
           volumeMounts:
             - name: config
               mountPath: /app/config/bookmarks.yaml
