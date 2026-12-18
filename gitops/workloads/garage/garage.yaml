@@ -1,0 +1,191 @@
+# Garage -- S3-compatible object storage (single node), deployed next to
+# RustFS to compare the two. See README.md for endpoints and credentials.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: garage
+---
+# No secrets in here: rpc_secret, admin_token and metrics_token come from the
+# out-of-band Secret garage-secrets as GARAGE_* environment variables.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: garage-config
+  namespace: garage
+data:
+  garage.toml: |
+    metadata_dir = "/var/lib/garage/meta"
+    data_dir = "/var/lib/garage/data"
+    db_engine = "lmdb"
+
+    # One node, one copy: durability comes from the Longhorn volume (2 replicas).
+    replication_factor = 1
+
+    rpc_bind_addr = "[::]:3901"
+    rpc_public_addr = "127.0.0.1:3901"
+
+    [s3_api]
+    s3_region = "garage"
+    api_bind_addr = "[::]:3900"
+    # Path-style only: bucket subdomains are not covered by the wildcard cert.
+    public_endpoint = "https://s3-garage.franpolignano.com"
+    public_endpoint_path_style = true
+
+    [admin]
+    api_bind_addr = "[::]:3903"
+    metrics_require_token = true
+---
+# Metadata (LMDB) and object blocks, as two subPaths of one volume. Same size
+# as rustfs-data so the comparison is like for like.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: garage-data
+  namespace: garage
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: garage
+  namespace: garage
+spec:
+  replicas: 1
+  # Recreate: data PVC is ReadWriteOnce and LMDB wants a single writer.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: garage
+  template:
+    metadata:
+      labels:
+        app: garage
+      annotations:
+        # Config is a mounted file read at startup: bump to roll the pod after
+        # editing garage-config.
+        garage/config-rev: "1"
+    spec:
+      # The image is a bare binary (FROM scratch) that defaults to root.
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: garage
+          # Pinned: upgrades are one-way for the on-disk format; bump deliberately.
+          image: dxflrs/garage:v2.6.0
+          # --single-node sets up the one-node cluster layout automatically.
+          command: ["/garage", "server", "--single-node"]
+          ports:
+            - containerPort: 3900
+              name: s3
+            - containerPort: 3903
+              name: admin
+          envFrom:
+            # GARAGE_RPC_SECRET, GARAGE_ADMIN_TOKEN, GARAGE_METRICS_TOKEN
+            - secretRef:
+                name: garage-secrets
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: admin
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket:
+              port: admin
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          volumeMounts:
+            - name: config
+              mountPath: /etc/garage.toml
+              subPath: garage.toml
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/garage/meta
+              subPath: meta
+            - name: data
+              mountPath: /var/lib/garage/data
+              subPath: data
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
+            limits:
+              memory: "2Gi"
+              cpu: "2"
+      volumes:
+        - name: config
+          configMap:
+            name: garage-config
+        - name: data
+          persistentVolumeClaim:
+            claimName: garage-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: garage
+  namespace: garage
+spec:
+  type: ClusterIP
+  selector:
+    app: garage
+  ports:
+    - name: s3
+      port: 3900
+      targetPort: s3
+    - name: admin
+      port: 3903
+      targetPort: admin
+---
+# S3 API (path-style).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: garage-s3
+  namespace: garage
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: gateway-system
+  hostnames:
+    - s3-garage.franpolignano.com
+  rules:
+    - backendRefs:
+        - name: garage
+          port: 3900
+---
+# Admin port: built-in web UI (/ui/) and the admin API it calls (/v2/...).
+# Both need the admin token; Garage has no SSO/OIDC support.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: garage-admin
+  namespace: garage
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: gateway-system
+  hostnames:
+    - garage.franpolignano.com
+  rules:
+    - backendRefs:
+        - name: garage
+          port: 3903

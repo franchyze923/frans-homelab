@@ -34,6 +34,7 @@ cesium-ion-token.txt
 wavelog-credentials.txt
 forgejo-credentials.txt
 rustfs-credentials.txt
+garage-credentials.txt
 
 # Deployment artifact backups
 deployments/
