@@ -85,6 +85,12 @@ data:
       Personal:
         style: row
         columns: 6
+      Hardware & Network:
+        style: row
+        columns: 5
+      External:
+        style: row
+        columns: 5
   widgets.yaml: |
     - kubernetes:
         cluster:
@@ -357,6 +363,68 @@ data:
             icon: mdi-earth
             description: Strava globe
             siteMonitor: https://tracks.franpolignano.com
+    # Copied from Heimdall: things outside the cluster. No siteMonitor (LAN
+    # devices with self-signed certs would show as down).
+    - Hardware & Network:
+        - "Proxmox (R720)":
+            href: https://192.168.40.10:8006/
+            icon: proxmox
+            description: Dell R720 host
+        - Proxmox 2:
+            href: https://192.168.40.9:8006/
+            icon: proxmox
+            description: Ryzen host
+        - "iDRAC (R720)":
+            href: https://192.168.40.11/
+            icon: idrac
+            description: Remote management
+        - Unraid:
+            href: http://192.168.40.116/Dashboard
+            icon: unraid
+            description: NAS
+        - TrueNAS SCALE:
+            href: http://192.168.40.240/ui/dashboard
+            icon: truenas-scale
+            description: NAS
+        - UniFi:
+            href: https://192.168.40.1/
+            icon: unifi
+            description: Network
+        - Pi-hole Primary:
+            href: http://192.168.40.49/admin/login
+            icon: pi-hole
+            description: rpi4
+        - Pi-hole Secondary:
+            href: http://192.168.40.167/admin/
+            icon: pi-hole
+            description: Proxmox
+        - Home Assistant:
+            href: http://192.168.40.208:8123/fran-s-dash/0
+            icon: home-assistant
+            description: Smart home
+        - Reolink Front Cam:
+            href: http://192.168.100.198/
+            icon: reolink
+            description: Camera
+    - External:
+        - "Jimmy's Server":
+            href: https://dir.knewman.rocks/
+            icon: mdi-server
+        - franpolignano.com:
+            href: https://franpolignano.com/
+            icon: mdi-web
+            description: Website
+        - DefCon 34:
+            href: https://defcon34.franpolignano.com/
+            icon: mdi-shield-lock
+        - "Einstein@Home":
+            href: https://einsteinathome.org/account/dashboard
+            icon: mdi-atom
+            description: BOINC account
+        - Homelab GitHub:
+            href: https://github.com/franchyze923/frans-homelab
+            icon: github
+            description: GitOps repo
 ---
 apiVersion: apps/v1
 kind: Deployment
