@@ -33,3 +33,21 @@ token printed in the log (valid 24 h, a restart prints a new one):
 ```sh
 kubectl -n endurain logs deploy/endurain | grep setup_token
 ```
+
+## Feed from the fitness archive
+
+The `garmin-sync` CronJob in `../fitness/` uploads each archived `.fit` file to
+`POST /api/v1/activities/upload` (up to 40 a run) and records the outcome in
+the fitness database: `activities.endurain_status` (`ok`/`failed`),
+`endurain_id`, `endurain_error`. Endurain recognises a file it already has, so
+a repeat is harmless. To send a file again: set its `endurain_status` to NULL.
+
+It authenticates with an Endurain API key (scopes `activities:upload`,
+`activities:read`) in the out-of-band Secret `endurain-api`, key `API_KEY`, in
+namespace `fitness`. Keys expire (365 days by default); create a new one in
+Endurain under Settings > Security > Sessions & access > API keys:
+
+```sh
+kubectl -n fitness create secret generic endurain-api --from-literal=API_KEY='endurain_...' \
+  --dry-run=client -o yaml | kubectl apply -f -
+```

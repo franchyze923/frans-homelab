@@ -84,7 +84,7 @@ data:
         columns: 5
       Personal:
         style: row
-        columns: 5
+        columns: 6
       Hardware & Network:
         style: row
         columns: 5
@@ -356,6 +356,11 @@ data:
             href: https://networth.franpolignano.com
             icon: mdi-finance
             siteMonitor: https://networth.franpolignano.com
+        - Endurain:
+            href: https://endurain.franpolignano.com
+            icon: endurain
+            description: Activities
+            siteMonitor: http://endurain.endurain:8080/
         - Steps:
             href: https://steps.franpolignano.com
             icon: mdi-shoe-print

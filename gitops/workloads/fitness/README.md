@@ -33,6 +33,13 @@ kubectl -n fitness exec -it deploy/fitness-db -- psql -U fitness -d fitness
   Settings > Personal API token. It expires; replace it with
   `kubectl -n fitness create secret generic garmin-api --from-literal=GARMIN_API_KEY='...' --dry-run=client -o yaml | kubectl apply -f -`
 
+## Endurain feed
+
+`garmin-sync` also uploads each archived file to Endurain (see
+`../endurain/README.md`); columns `endurain_status`, `endurain_id` and
+`endurain_error` on `activities` track it. Skipped if Secret `endurain-api`
+is absent.
+
 ## Viewers (`viewers.yaml`)
 
 - pgweb — https://pgweb.franpolignano.com — browse tables, run SQL, export
