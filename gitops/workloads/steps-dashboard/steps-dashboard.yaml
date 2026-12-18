@@ -51,21 +51,13 @@ spec:
           env:
             - name: DATA_DIR
               value: /data
-            # Garmin Connect credentials (out-of-band Secret, gitignored).
-            # Optional: only needed until the token store on the PVC exists —
-            # the app resumes from /data/garmin-tokens on its own after that.
-            - name: GARMIN_EMAIL
+            # Read-only URL of the fitness database (out-of-band Secret). The
+            # app copies daily steps from there; it holds no Garmin login.
+            - name: FITNESS_DB_URL
               valueFrom:
                 secretKeyRef:
-                  name: garmin-creds
-                  key: GARMIN_EMAIL
-                  optional: true
-            - name: GARMIN_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: garmin-creds
-                  key: GARMIN_PASSWORD
-                  optional: true
+                  name: fitness-db-ro
+                  key: FITNESS_DB_URL
             - name: SYNC_INTERVAL_MINUTES
               value: "60"
           volumeMounts:

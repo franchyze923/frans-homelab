@@ -6,6 +6,14 @@ forward, every change gets an entry here.
 
 ## 2026-12-18
 
+### Steps dashboard reads the fitness database
+`steps-dashboard` no longer logs in to Garmin Connect with email/password
+(unofficial `garminconnect` library). It now copies daily steps from the
+`fitness` database through the read-only `fitness_ro` login (Secret
+`fitness-db-ro`). Secret `garmin-creds` and the token store on the PVC were
+deleted. `garmin-sync` now refreshes recent health days every run
+(`HEALTH_REFRESH_HOURS=0.5`) so today's count stays current.
+
 ### Strava Globe and Strava sync removed
 Deleted `strava-globe` (Deployment, Service, route `tracks.franpolignano.com`)
 and the already-disabled `strava-sync` CronJob from the `geoserver` app,

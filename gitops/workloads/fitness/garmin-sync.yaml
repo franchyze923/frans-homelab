@@ -563,6 +563,10 @@ spec:
                   value: "20"
                 - name: MAX_HEALTH_WINDOWS_PER_RUN
                   value: "6"
+                # Re-read the last few days on every hourly run: the steps
+                # dashboard shows today's count from this database.
+                - name: HEALTH_REFRESH_HOURS
+                  value: "0.5"
                 - name: TZ
                   value: America/New_York
               resources:
