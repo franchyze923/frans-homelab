@@ -162,6 +162,19 @@ spec:
   hostnames:
     - rustfs.franpolignano.com
   rules:
+    # The console is served under /rustfs/console/; a bare "/" on the console
+    # port answers 403 AccessDenied, so send it to the UI.
+    - matches:
+        - path:
+            type: Exact
+            value: /
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /rustfs/console/
+            statusCode: 302
     - backendRefs:
         - name: rustfs
           port: 9001
