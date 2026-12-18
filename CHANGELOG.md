@@ -6,6 +6,11 @@ forward, every change gets an entry here.
 
 ## 2026-12-18
 
+### Endurain (trial)
+New app `endurain` (v0.22.3 + its own Postgres 18) at
+`endurain.franpolignano.com`. Fed from the original activity files archived
+by `fitness`/`garmin-sync`, not from Endurain's own Garmin login.
+
 ### Steps dashboard reads the fitness database
 `steps-dashboard` no longer logs in to Garmin Connect with email/password
 (unofficial `garminconnect` library). It now copies daily steps from the

@@ -122,6 +122,7 @@ backups (anything too big or recreatable to keep on Ceph).
 |---|---|
 | `open-webui` | Chat UI + `ollama` (runs on the GPU) |
 | `weight-dashboard` | Withings body-composition dashboard (feeds `weight-exporter`) |
+| `endurain` | Endurain activity tracker (trial), fed from the `fitness` archive |
 | `steps-dashboard` | Daily-steps dashboard (reads the `fitness` database hourly) |
 | `fitness` | My own exercise + health database (Postgres/PostGIS), filled hourly from the Garmin Personal API; original files on the NAS |
 | `heimdall` | Homelab landing page |
