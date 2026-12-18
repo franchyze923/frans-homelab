@@ -81,7 +81,7 @@ data:
         columns: 5
       Tools:
         style: row
-        columns: 4
+        columns: 5
       Personal:
         style: row
         columns: 6
@@ -333,6 +333,16 @@ data:
             icon: mdi-radio-handheld
             description: Ham radio log
             siteMonitor: https://wavelog.franpolignano.com
+        - Metabase:
+            href: https://metabase.franpolignano.com/dashboard/2
+            icon: metabase
+            description: Fitness charts
+            siteMonitor: http://metabase.fitness:3000/api/health
+        - pgweb:
+            href: https://pgweb.franpolignano.com
+            icon: postgresql
+            description: Fitness database browser
+            siteMonitor: https://pgweb.franpolignano.com
     - Personal:
         - Family Tree:
             href: https://family-tree.franpolignano.com
