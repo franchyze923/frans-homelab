@@ -40,6 +40,14 @@ kubectl -n fitness exec -it deploy/fitness-db -- psql -U fitness -d fitness
 `endurain_error` on `activities` track it. Skipped if Secret `endurain-api`
 is absent.
 
+The same job copies the other way too: any Endurain activity that did not come
+from the Garmin archive (a workout imported from Apple Health by the Endurain
+phone app, or a file uploaded there by hand) is stored here with
+`source = 'endurain_app'`, its original GPX/TCX file archived under
+`raw/endurain_app/<year>/` and its points loaded. If Endurain later merges such
+a workout with the Garmin recording of the same effort, the phone copy is
+dropped here and Garmin's kept.
+
 ## Viewers (`viewers.yaml`)
 
 - pgweb — https://pgweb.franpolignano.com — browse tables, run SQL, export
