@@ -53,6 +53,7 @@ data:
     ENDURAIN_URL = os.environ.get("ENDURAIN_URL", "").rstrip("/")
     ENDURAIN_KEY = os.environ.get("ENDURAIN_API_KEY", "")
     MAX_ENDURAIN = int(os.environ.get("MAX_ENDURAIN_UPLOADS_PER_RUN", "40"))
+    MAX_PULL = int(os.environ.get("MAX_ENDURAIN_PULLS_PER_RUN", "150"))
     # Optional: the weight-dashboard app's JSON list of Withings scale readings.
     WEIGHT_URL = os.environ.get("WEIGHT_URL", "")
     SRC = "garmin"
@@ -309,11 +310,11 @@ data:
             "enhanced_speed", "speed", "heart_rate", "cadence", "power", "temperature"}
 
 
-    def load_fit(cur, sid, data):
+    def load_fit(cur, sid, data, src=SRC):
         messages, errors = Decoder(Stream.from_byte_array(bytearray(data))).read()
         recs = messages.get("record_mesgs", [])
-        cur.execute("DELETE FROM activity_points WHERE source=%s AND source_id=%s", (SRC, sid))
-        cur.execute("DELETE FROM activity_laps WHERE source=%s AND source_id=%s", (SRC, sid))
+        cur.execute("DELETE FROM activity_points WHERE source=%s AND source_id=%s", (src, sid))
+        cur.execute("DELETE FROM activity_laps WHERE source=%s AND source_id=%s", (src, sid))
         coords = []
         with cur.copy("""COPY activity_points (source, source_id, seq, ts, lat, lon, altitude_m, distance_m,
                          speed_ms, heart_rate, cadence, power, temperature_c, extra) FROM STDIN""") as cp:
@@ -328,13 +329,13 @@ data:
                 extra = {k: clean(v) for k, v in r.items() if isinstance(k, str) and k not in CORE}
                 alt = r.get("enhanced_altitude", r.get("altitude"))
                 spd = r.get("enhanced_speed", r.get("speed"))
-                cp.write_row((SRC, sid, i, r.get("timestamp"), lat, lon, alt, r.get("distance"), spd,
+                cp.write_row((src, sid, i, r.get("timestamp"), lat, lon, alt, r.get("distance"), spd,
                               r.get("heart_rate"), r.get("cadence"), r.get("power"), r.get("temperature"),
                               Jsonb(extra) if extra else None))
         for i, lap in enumerate(messages.get("lap_mesgs", [])):
             cur.execute("""INSERT INTO activity_laps (source, source_id, lap, start_time, duration_s, distance_m,
                            avg_hr, max_hr, avg_speed_ms, elev_gain_m, raw) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-                        (SRC, sid, i, lap.get("start_time"), lap.get("total_timer_time"), lap.get("total_distance"),
+                        (src, sid, i, lap.get("start_time"), lap.get("total_timer_time"), lap.get("total_distance"),
                          lap.get("avg_heart_rate"), lap.get("max_heart_rate"),
                          lap.get("enhanced_avg_speed", lap.get("avg_speed")), lap.get("total_ascent"),
                          Jsonb(named(lap))))
@@ -345,7 +346,7 @@ data:
         cur.execute("""UPDATE activities SET fit_session=%s,
                        track = CASE WHEN %s::text IS NULL THEN NULL ELSE ST_GeomFromText(%s, 4326) END
                        WHERE source=%s AND source_id=%s""",
-                    (Jsonb([named(s) for s in sess]) if sess else None, wkt, wkt, SRC, sid))
+                    (Jsonb([named(s) for s in sess]) if sess else None, wkt, wkt, src, sid))
         return len(recs), len(coords), errors
 
 
@@ -611,35 +612,41 @@ data:
 
 
     def pull_endurain(cur):
-        """Copy into this database the Endurain activities that did not come from the Garmin archive."""
+        """Copy into this database the Endurain activities that did not come from the Garmin archive:
+        a Strava export imported there (source 'strava', id = the Strava activity id) and workouts from
+        Endurain's phone app or a manual upload (source 'endurain_app', id = Endurain's id)."""
         if not (ENDURAIN_URL and ENDURAIN_KEY):
             return
         cur.execute("SELECT endurain_id FROM activities WHERE source=%s AND endurain_id IS NOT NULL", (SRC,))
         ours = {x for (ids,) in cur.fetchall() for x in ids.split(",")}
-        cur.execute("SELECT source_id, file_status FROM activities WHERE source=%s", (APP_SRC,))
-        have = dict(cur.fetchall())
-        # A phone workout that Endurain later merged with the Garmin recording of the same effort: Garmin's copy wins.
-        dup = [i for i in have if i in ours]
+        cur.execute("SELECT endurain_id, source, source_id, file_status FROM activities WHERE source<>%s AND endurain_id IS NOT NULL", (SRC,))
+        have = {eid: (src, sid, st) for eid, src, sid, st in cur.fetchall()}
+        # One that Endurain later merged with the Garmin recording of the same effort: Garmin's copy wins.
+        dup = [e for e in have if e in ours]
         if dup:
-            cur.execute("DELETE FROM activities WHERE source=%s AND source_id = ANY(%s)", (APP_SRC, dup))
+            cur.execute("DELETE FROM activities WHERE source<>%s AND endurain_id = ANY(%s)", (SRC, dup))
             cur.connection.commit()
-            log(f"endurain: {len(dup)} phone workout(s) merged into Garmin activities there; dropped the phone copies here")
-        page, new = 1, 0
+            log(f"endurain: {len(dup)} activity(ies) merged into Garmin ones there; dropped the other copies here")
+        page, new, waiting = 1, 0, 0
         while page:
             code, _h, out = _endurain("GET", f"/api/v1/activities?num_records=50&page_number={page}")
             if code != 200:
-                log(f"endurain: list HTTP {code}; pull skipped")
-                return
+                log(f"endurain: list HTTP {code}; pull stopped")
+                break
             d = json.loads(out)
             if d.get("page") != page:   # the server ignored the page asked for: stop rather than loop
                 log(f"endurain: asked for page {page}, got {d.get('page')}; pull stopped")
-                return
+                break
             for a in d.get("items", []):
-                aid = a["id"]
-                if aid in ours or a.get("parent_activity_id"):
+                eid = a["id"]
+                if eid in ours or a.get("parent_activity_id"):
                     continue
+                src, sid = (("strava", str(a["strava_activity_id"])) if a.get("strava_activity_id") else (APP_SRC, eid))
+                old = have.get(eid)
+                if old and (old[0], old[1]) != (src, sid):   # e.g. a phone workout now known to be a Strava one
+                    cur.execute("DELETE FROM activities WHERE source=%s AND source_id=%s", (old[0], old[1]))
+                    old = None
                 start = dt.datetime.fromisoformat(a["start_time"].replace("Z", "+00:00")) if a.get("start_time") else None
-                local = None
                 try:
                     from zoneinfo import ZoneInfo
                     local = start.astimezone(ZoneInfo(a.get("timezone") or "America/New_York")).replace(tzinfo=None)
@@ -649,126 +656,98 @@ data:
                 cur.execute("""
                   INSERT INTO activities (source, source_id, name, sport, start_time, start_time_local, duration_s,
                     moving_s, elapsed_s, distance_m, elev_gain_m, elev_loss_m, avg_hr, max_hr, calories, avg_power,
-                    avg_speed_ms, max_speed_ms, location, device, summary)
-                  VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                    avg_speed_ms, max_speed_ms, location, device, summary, endurain_status, endurain_id)
+                  VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'ok',%s)
                   ON CONFLICT (source, source_id) DO UPDATE SET name=EXCLUDED.name, sport=EXCLUDED.sport,
                     start_time=EXCLUDED.start_time, start_time_local=EXCLUDED.start_time_local,
                     duration_s=EXCLUDED.duration_s, moving_s=EXCLUDED.moving_s, elapsed_s=EXCLUDED.elapsed_s,
                     distance_m=EXCLUDED.distance_m, elev_gain_m=EXCLUDED.elev_gain_m, elev_loss_m=EXCLUDED.elev_loss_m,
                     avg_hr=EXCLUDED.avg_hr, max_hr=EXCLUDED.max_hr, calories=EXCLUDED.calories,
                     avg_power=EXCLUDED.avg_power, avg_speed_ms=EXCLUDED.avg_speed_ms, max_speed_ms=EXCLUDED.max_speed_ms,
-                    location=EXCLUDED.location, device=EXCLUDED.device, summary=EXCLUDED.summary, updated_at=now()
-                  WHERE activities.summary IS DISTINCT FROM EXCLUDED.summary""",
-                  (APP_SRC, aid, a.get("name"), str(a.get("activity_type")), start, local, a.get("total_timer_time"),
+                    location=EXCLUDED.location, device=EXCLUDED.device, summary=EXCLUDED.summary,
+                    endurain_id=EXCLUDED.endurain_id, updated_at=now()
+                  WHERE activities.summary IS DISTINCT FROM EXCLUDED.summary
+                     OR activities.endurain_id IS DISTINCT FROM EXCLUDED.endurain_id""",
+                  (src, sid, a.get("name"), str(a.get("activity_type")), start, local, a.get("total_timer_time"),
                    a.get("total_timer_time"), a.get("total_elapsed_time"), a.get("distance"), a.get("elevation_gain"),
                    a.get("elevation_loss"), a.get("average_hr"), a.get("max_hr"), a.get("calories"),
                    a.get("average_power"), a.get("average_speed"), a.get("max_speed"), place,
-                   a.get("tracker_manufacturer"), Jsonb(a)))
-                cur.execute("UPDATE activities SET endurain_status='ok', endurain_id=%s WHERE source=%s AND source_id=%s",
-                            (aid, APP_SRC, aid))
+                   a.get("tracker_manufacturer"), Jsonb(a), eid))
                 cur.connection.commit()
-                if have.get(aid) in ("ok", "nofile"):
+                if old and old[2] in ("ok", "nofile"):
+                    continue
+                if new >= MAX_PULL:
+                    waiting += 1
+                    have[eid] = (src, sid, None)
                     continue
                 status, path, err, info = "error", None, None, ""
                 try:
-                    c2, h2, data = _endurain("GET", f"/api/v1/activities/{aid}/file", headers={"Accept": "*/*"})
+                    time.sleep(2.2)   # Endurain allows 30 file downloads a minute
+                    c2, h2, data = _endurain("GET", f"/api/v1/activities/{eid}/file", headers={"Accept": "*/*"})
+                    if c2 == 429:
+                        log("endurain: asked to slow down (429) on file downloads; rest next run")
+                        page = None
+                        break
                     if c2 == 404:
                         status, err = "nofile", "Endurain has no original file for it"
                     elif c2 != 200:
                         err = f"file HTTP {c2}"
                     else:
+                        if data[:2] == b"\x1f\x8b":
+                            import gzip
+                            data = gzip.decompress(data)
                         ctype = (h2.get("Content-Type") or h2.get("content-type") or "").lower()
-                        fmt = "gpx" if "gpx" in ctype else "tcx" if "tcx" in ctype else "fit"
-                        ddir = os.path.join(ARCHIVE, APP_SRC, str(local.year) if local else "unknown")
+                        head = data[:400].lower()
+                        fmt = ("gpx" if b"<gpx" in head or "gpx" in ctype else
+                               "tcx" if b"<trainingcenterdatabase" in head or "tcx" in ctype else "fit")
+                        ddir = os.path.join(ARCHIVE, src, str(local.year) if local else "unknown")
                         os.makedirs(ddir, exist_ok=True)
-                        path = os.path.join(ddir, f"{aid}.{fmt}")
+                        path = os.path.join(ddir, f"{sid}.{fmt}")
                         with open(path + ".partial", "wb") as f:
                             f.write(data)
                         os.replace(path + ".partial", path)
                         if fmt == "fit":
-                            status, info = "ok", "FIT archived (points not loaded)"
+                            with cur.connection.transaction():
+                                n, g, errors = load_fit(cur, sid, data, src)
+                            status, info = "ok", f"fit, {n} records, {g} with GPS"
+                            if errors:
+                                err = ("decoder: " + "; ".join(str(e) for e in errors))[:300]
                         else:
                             pts = parse_track_file(fmt, data)
                             coords = [(p[2], p[1]) for p in pts if p[1] is not None and p[2] is not None]
                             with cur.connection.transaction():
-                                cur.execute("DELETE FROM activity_points WHERE source=%s AND source_id=%s", (APP_SRC, aid))
+                                cur.execute("DELETE FROM activity_points WHERE source=%s AND source_id=%s", (src, sid))
                                 with cur.copy("""COPY activity_points (source, source_id, seq, ts, lat, lon, altitude_m,
                                                  distance_m, heart_rate, cadence, power) FROM STDIN""") as cp:
                                     for i, p in enumerate(pts):
-                                        cp.write_row((APP_SRC, aid, i) + p)
+                                        cp.write_row((src, sid, i) + p)
                                 wkt = None
                                 if len(coords) >= 2:
                                     wkt = "LINESTRING(" + ",".join(f"{x:.7f} {y:.7f}" for x, y in coords) + ")"
                                 cur.execute("""UPDATE activities SET track = CASE WHEN %s::text IS NULL THEN NULL
                                                ELSE ST_GeomFromText(%s, 4326) END WHERE source=%s AND source_id=%s""",
-                                            (wkt, wkt, APP_SRC, aid))
+                                            (wkt, wkt, src, sid))
                             status, info = "ok", f"{fmt}, {len(pts)} points, {len(coords)} with GPS"
+                except (urllib.error.URLError, OSError) as e:
+                    log(f"endurain: {type(e).__name__}: {e}; rest next run")
+                    page = None
+                    break
                 except Exception as e:
                     err = f"{type(e).__name__}: {e}"[:300]
                 cur.execute("""UPDATE activities SET file_status=%s, file_path=COALESCE(%s, file_path), file_error=%s,
                                file_attempts=file_attempts+1, file_synced_at=now() WHERE source=%s AND source_id=%s""",
-                            (status, path, err, APP_SRC, aid))
+                            (status, path, err, src, sid))
                 cur.connection.commit()
-                have[aid] = status
+                have[eid] = (src, sid, status)
                 new += 1
-                log(f"  endurain -> here {start} {aid}: {status} {info} {err or ''}")
-                time.sleep(0.5)
-            nxt = d.get("next")
-            page = nxt if isinstance(nxt, int) and nxt > page and d.get("items") and page < 500 else None
-        cur.execute("SELECT count(*) FROM activities WHERE source=%s", (APP_SRC,))
-        log(f"endurain: {new} pulled this run; {cur.fetchone()[0]} activities here that came through Endurain")
-
-
-    WEIGHT_SCHEMA = """
-    CREATE TABLE IF NOT EXISTS body_measurements (
-      source text NOT NULL, measured_at timestamptz NOT NULL, day date NOT NULL,
-      weight_kg double precision, fat_percent double precision, fat_mass_kg double precision,
-      fat_free_mass_kg double precision, muscle_mass_kg double precision, bone_mass_kg double precision,
-      hydration_kg double precision, raw jsonb NOT NULL,
-      PRIMARY KEY (source, measured_at));
-    CREATE INDEX IF NOT EXISTS body_measurements_day_idx ON body_measurements (day);
-    CREATE OR REPLACE VIEW weight_daily AS   -- one row per day: that day's last reading
-    SELECT DISTINCT ON (source, day) source, day, measured_at, weight_kg,
-           round((weight_kg * 2.2046226)::numeric, 1) AS weight_lb,
-           fat_percent, muscle_mass_kg, bone_mass_kg, hydration_kg
-    FROM body_measurements WHERE weight_kg IS NOT NULL ORDER BY source, day, measured_at DESC;
-    """
-
-
-    def sync_weight(cur):
-        """Copy the Withings scale readings that the weight-dashboard app already collects."""
-        if not WEIGHT_URL:
-            return
-        cur.execute(WEIGHT_SCHEMA)
+                if err or new <= 5:
+                    log(f"  endurain -> here {start} {src} {sid}: {status} {info} {err or ''}")
+            if page:
+                nxt = d.get("next")
+                page = nxt if isinstance(nxt, int) and nxt > page and d.get("items") and page < 500 else None
         cur.connection.commit()
-        try:
-            with urllib.request.urlopen(urllib.request.Request(WEIGHT_URL, headers={"Accept": "application/json"}),
-                                        timeout=60) as r:
-                rows = json.loads(r.read())
-        except (urllib.error.URLError, OSError, ValueError) as e:
-            log(f"weight: could not read {WEIGHT_URL} ({type(e).__name__}: {e}); skipped")
-            return
-        n = 0
-        for w in rows:
-            if not w.get("datetime"):
-                continue
-            cur.execute("""
-              INSERT INTO body_measurements (source, measured_at, day, weight_kg, fat_percent, fat_mass_kg,
-                fat_free_mass_kg, muscle_mass_kg, bone_mass_kg, hydration_kg, raw)
-              VALUES ('withings',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-              ON CONFLICT (source, measured_at) DO UPDATE SET day=EXCLUDED.day, weight_kg=EXCLUDED.weight_kg,
-                fat_percent=EXCLUDED.fat_percent, fat_mass_kg=EXCLUDED.fat_mass_kg,
-                fat_free_mass_kg=EXCLUDED.fat_free_mass_kg, muscle_mass_kg=EXCLUDED.muscle_mass_kg,
-                bone_mass_kg=EXCLUDED.bone_mass_kg, hydration_kg=EXCLUDED.hydration_kg, raw=EXCLUDED.raw
-              WHERE body_measurements.raw IS DISTINCT FROM EXCLUDED.raw""",
-              (w["datetime"], w.get("date") or w["datetime"][:10], w.get("weight_kg"), w.get("fat_percent"),
-               w.get("fat_mass_kg"), w.get("fat_free_mass_kg"), w.get("muscle_mass_kg"), w.get("bone_mass_kg"),
-               w.get("hydration_kg"), Jsonb(w)))
-            n += cur.rowcount
-        cur.connection.commit()
-        cur.execute("SELECT count(*), max(measured_at) FROM body_measurements WHERE source='withings'")
-        total, last = cur.fetchone()
-        log(f"weight: {len(rows)} readings read, {n} new or changed; {total} stored, latest {last}")
+        cur.execute("SELECT source, count(*) FROM activities WHERE source<>%s GROUP BY 1 ORDER BY 1", (SRC,))
+        log(f"endurain: {new} pulled this run, {waiting} more waiting; here now: {dict(cur.fetchall())}")
 
 
     def main():

@@ -51,8 +51,11 @@ is absent.
 The same job copies the other way too: any Endurain activity that did not come
 from the Garmin archive (a workout imported from Apple Health by the Endurain
 phone app, or a file uploaded there by hand) is stored here with
-`source = 'endurain_app'`, its original GPX/TCX file archived under
-`raw/endurain_app/<year>/` and its points loaded. If Endurain later merges such
+`source = 'endurain_app'`, its original file archived under
+`raw/endurain_app/<year>/` and its points loaded. Activities from a Strava
+account export imported into Endurain are stored as `source = 'strava'` with
+the Strava activity id (files under `raw/strava/<year>/`; the untouched export
+ZIP is in `strava-export/` on the NAS). If Endurain later merges such
 a workout with the Garmin recording of the same effort, the phone copy is
 dropped here and Garmin's kept.
 
