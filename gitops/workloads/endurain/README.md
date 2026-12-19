@@ -44,8 +44,9 @@ a repeat is harmless. To send a file again: set its `endurain_status` to NULL.
 
 After an upload it also titles the activity in Endurain (the file carries no
 title): the Strava title where Endurain has merged the same effort from the
-Strava export (looked up in `strava_export_activities`), otherwise the Garmin
-Connect title. Pushed once, and again only if the source title changes
+Strava export (looked up in `strava_export_activities`) unless that title is
+one of Strava's automatic ones ("Morning Run"), otherwise the Garmin Connect
+title. Pushed once, and again only if the source title changes
 (`activities.endurain_name` = last title pushed, `strava_id` = the match).
 
 It authenticates with an Endurain API key (scopes `activities:upload`,

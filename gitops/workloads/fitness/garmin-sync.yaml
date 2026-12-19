@@ -569,9 +569,16 @@ data:
         log(f"endurain: {sent} sent this run; {ok} of {total} activities there, {failed} failed")
 
 
+    import re
+    # Titles Strava makes up by itself ("Morning Run", "Lunch Hike"): not worth preferring over Garmin's.
+    STRAVA_AUTO_TITLE = re.compile(r"^(Morning|Lunch|Afternoon|Evening|Night) "
+                                   r"(Run|Walk|Ride|Hike|Swim|Workout|Activity|Virtual Ride|Trail Run|E-Bike Ride|"
+                                   r"Weight Training|Yoga|Row|Ski|Nordic Ski|Snowboard|Kayaking|Elliptical)$")
+
+
     def name_endurain(cur):
         """Title Garmin activities in Endurain (the .fit file carries none). Where the same effort is also in the
-        Strava export, the Strava title wins (those are the ones named by hand); otherwise the Garmin Connect title.
+        Strava export and has a hand-written title there, that title wins; otherwise the Garmin Connect title.
         A title is pushed once, and again only if it changes at the source, so a rename made in Endurain is kept."""
         if not (ENDURAIN_URL and ENDURAIN_KEY):
             return
@@ -610,7 +617,7 @@ data:
                 if strava_id and has_strava:
                     cur.execute("SELECT name FROM strava_export_activities WHERE strava_id=%s", (strava_id,))
                     row = cur.fetchone()
-                    if row and row[0]:
+                    if row and row[0] and not (gname and STRAVA_AUTO_TITLE.match(row[0])):
                         target = row[0]
                 if not target or target == pushed or a.get("name") == target:
                     continue
