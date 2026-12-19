@@ -33,6 +33,14 @@ kubectl -n fitness exec -it deploy/fitness-db -- psql -U fitness -d fitness
   Settings > Personal API token. It expires; replace it with
   `kubectl -n fitness create secret generic garmin-api --from-literal=GARMIN_API_KEY='...' --dry-run=client -o yaml | kubectl apply -f -`
 
+## Weight (Withings)
+
+`garmin-sync` also reads the `weight-dashboard` app's `/api/weights` (that app
+keeps the Withings login) and stores every scale reading in
+`body_measurements` (`source = 'withings'`; weight, fat %, muscle, bone,
+hydration). View `weight_daily` gives one row per day (the day's last reading,
+kg and lb). No Withings credentials live in this app.
+
 ## Endurain feed
 
 `garmin-sync` also uploads each archived file to Endurain (see

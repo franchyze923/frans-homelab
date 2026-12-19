@@ -6,6 +6,12 @@ forward, every change gets an entry here.
 
 ## 2026-12-18
 
+### Fitness database: Endurain feed, phone workouts, weight
+`garmin-sync` now also (1) uploads each archived Garmin file to Endurain,
+(2) pulls back activities that reached Endurain another way (its phone app /
+Apple Health) as `source = 'endurain_app'`, and (3) copies Withings scale
+readings from `weight-dashboard` into `body_measurements` / `weight_daily`.
+
 ### Endurain (trial)
 New app `endurain` (v0.22.3 + its own Postgres 18) at
 `endurain.franpolignano.com`. Fed from the original activity files archived

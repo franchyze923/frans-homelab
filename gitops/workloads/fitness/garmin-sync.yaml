@@ -53,6 +53,8 @@ data:
     ENDURAIN_URL = os.environ.get("ENDURAIN_URL", "").rstrip("/")
     ENDURAIN_KEY = os.environ.get("ENDURAIN_API_KEY", "")
     MAX_ENDURAIN = int(os.environ.get("MAX_ENDURAIN_UPLOADS_PER_RUN", "40"))
+    # Optional: the weight-dashboard app's JSON list of Withings scale readings.
+    WEIGHT_URL = os.environ.get("WEIGHT_URL", "")
     SRC = "garmin"
     SEMI = 180.0 / 2**31
 
@@ -717,6 +719,58 @@ data:
         log(f"endurain: {new} pulled this run; {cur.fetchone()[0]} activities here that came through Endurain")
 
 
+    WEIGHT_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS body_measurements (
+      source text NOT NULL, measured_at timestamptz NOT NULL, day date NOT NULL,
+      weight_kg double precision, fat_percent double precision, fat_mass_kg double precision,
+      fat_free_mass_kg double precision, muscle_mass_kg double precision, bone_mass_kg double precision,
+      hydration_kg double precision, raw jsonb NOT NULL,
+      PRIMARY KEY (source, measured_at));
+    CREATE INDEX IF NOT EXISTS body_measurements_day_idx ON body_measurements (day);
+    CREATE OR REPLACE VIEW weight_daily AS   -- one row per day: that day's last reading
+    SELECT DISTINCT ON (source, day) source, day, measured_at, weight_kg,
+           round((weight_kg * 2.2046226)::numeric, 1) AS weight_lb,
+           fat_percent, muscle_mass_kg, bone_mass_kg, hydration_kg
+    FROM body_measurements WHERE weight_kg IS NOT NULL ORDER BY source, day, measured_at DESC;
+    """
+
+
+    def sync_weight(cur):
+        """Copy the Withings scale readings that the weight-dashboard app already collects."""
+        if not WEIGHT_URL:
+            return
+        cur.execute(WEIGHT_SCHEMA)
+        cur.connection.commit()
+        try:
+            with urllib.request.urlopen(urllib.request.Request(WEIGHT_URL, headers={"Accept": "application/json"}),
+                                        timeout=60) as r:
+                rows = json.loads(r.read())
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            log(f"weight: could not read {WEIGHT_URL} ({type(e).__name__}: {e}); skipped")
+            return
+        n = 0
+        for w in rows:
+            if not w.get("datetime"):
+                continue
+            cur.execute("""
+              INSERT INTO body_measurements (source, measured_at, day, weight_kg, fat_percent, fat_mass_kg,
+                fat_free_mass_kg, muscle_mass_kg, bone_mass_kg, hydration_kg, raw)
+              VALUES ('withings',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+              ON CONFLICT (source, measured_at) DO UPDATE SET day=EXCLUDED.day, weight_kg=EXCLUDED.weight_kg,
+                fat_percent=EXCLUDED.fat_percent, fat_mass_kg=EXCLUDED.fat_mass_kg,
+                fat_free_mass_kg=EXCLUDED.fat_free_mass_kg, muscle_mass_kg=EXCLUDED.muscle_mass_kg,
+                bone_mass_kg=EXCLUDED.bone_mass_kg, hydration_kg=EXCLUDED.hydration_kg, raw=EXCLUDED.raw
+              WHERE body_measurements.raw IS DISTINCT FROM EXCLUDED.raw""",
+              (w["datetime"], w.get("date") or w["datetime"][:10], w.get("weight_kg"), w.get("fat_percent"),
+               w.get("fat_mass_kg"), w.get("fat_free_mass_kg"), w.get("muscle_mass_kg"), w.get("bone_mass_kg"),
+               w.get("hydration_kg"), Jsonb(w)))
+            n += cur.rowcount
+        cur.connection.commit()
+        cur.execute("SELECT count(*), max(measured_at) FROM body_measurements WHERE source='withings'")
+        total, last = cur.fetchone()
+        log(f"weight: {len(rows)} readings read, {n} new or changed; {total} stored, latest {last}")
+
+
     def main():
         with psycopg.connect("") as conn:   # PGHOST/PGUSER/PGPASSWORD/PGDATABASE
             cur = conn.cursor()
@@ -738,6 +792,11 @@ data:
                 conn.commit()
                 log(f"Garmin said slow down (429): pausing {wait // 60} minutes")
             conn.commit()
+            try:
+                sync_weight(cur)
+            except Exception as e:   # weight is a side feed: never stop the run for it
+                conn.rollback()
+                log(f"weight: failed ({type(e).__name__}: {e})")
             feed_endurain(cur)
             try:
                 pull_endurain(cur)
@@ -810,6 +869,10 @@ spec:
                 # Also hand each archived file to Endurain (viewer; see
                 # ../endurain/). Key: out-of-band Secret endurain-api. Optional:
                 # without the Secret this step is skipped.
+                # Withings scale readings, read from the weight-dashboard app
+                # (which owns the Withings login) into body_measurements.
+                - name: WEIGHT_URL
+                  value: http://weight-dashboard.weight-dashboard:5000/api/weights
                 - name: ENDURAIN_URL
                   value: http://endurain.endurain:8080
                 - name: ENDURAIN_API_KEY
