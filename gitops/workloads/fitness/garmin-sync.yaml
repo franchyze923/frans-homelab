@@ -624,11 +624,14 @@ data:
             log(f"endurain: {len(dup)} phone workout(s) merged into Garmin activities there; dropped the phone copies here")
         page, new = 1, 0
         while page:
-            code, _h, out = _endurain("GET", f"/api/v1/activities?num_records=50&page={page}")
+            code, _h, out = _endurain("GET", f"/api/v1/activities?num_records=50&page_number={page}")
             if code != 200:
                 log(f"endurain: list HTTP {code}; pull skipped")
                 return
             d = json.loads(out)
+            if d.get("page") != page:   # the server ignored the page asked for: stop rather than loop
+                log(f"endurain: asked for page {page}, got {d.get('page')}; pull stopped")
+                return
             for a in d.get("items", []):
                 aid = a["id"]
                 if aid in ours or a.get("parent_activity_id"):
@@ -704,10 +707,12 @@ data:
                                file_attempts=file_attempts+1, file_synced_at=now() WHERE source=%s AND source_id=%s""",
                             (status, path, err, APP_SRC, aid))
                 cur.connection.commit()
+                have[aid] = status
                 new += 1
                 log(f"  endurain -> here {start} {aid}: {status} {info} {err or ''}")
                 time.sleep(0.5)
-            page = d.get("next")
+            nxt = d.get("next")
+            page = nxt if isinstance(nxt, int) and nxt > page and d.get("items") and page < 500 else None
         cur.execute("SELECT count(*) FROM activities WHERE source=%s", (APP_SRC,))
         log(f"endurain: {new} pulled this run; {cur.fetchone()[0]} activities here that came through Endurain")
 
