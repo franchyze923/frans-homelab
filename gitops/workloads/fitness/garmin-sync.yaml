@@ -570,18 +570,30 @@ data:
 
 
     def name_endurain(cur):
-        """Give Garmin activities in Endurain the title they have in Garmin Connect (the .fit file carries none).
-        A title is pushed once, and again only if it changes in Garmin, so a rename made in Endurain is kept."""
+        """Title Garmin activities in Endurain (the .fit file carries none). Where the same effort is also in the
+        Strava export, the Strava title wins (those are the ones named by hand); otherwise the Garmin Connect title.
+        A title is pushed once, and again only if it changes at the source, so a rename made in Endurain is kept."""
         if not (ENDURAIN_URL and ENDURAIN_KEY):
             return
-        cur.execute("ALTER TABLE activities ADD COLUMN IF NOT EXISTS endurain_name text")  # the title last pushed
+        cur.execute("""ALTER TABLE activities ADD COLUMN IF NOT EXISTS endurain_name text;          -- title last pushed
+                       ALTER TABLE activities ADD COLUMN IF NOT EXISTS strava_id bigint;            -- same effort on Strava
+                       ALTER TABLE activities ADD COLUMN IF NOT EXISTS endurain_checked_at timestamptz""")
         cur.connection.commit()
-        cur.execute("""SELECT source_id, endurain_id, name FROM activities
-                       WHERE source=%s AND endurain_status='ok' AND endurain_id IS NOT NULL AND name IS NOT NULL
-                         AND endurain_name IS DISTINCT FROM name ORDER BY start_time LIMIT 300""", (SRC,))
+        cur.execute("SELECT to_regclass('strava_export_activities') IS NOT NULL")
+        has_strava = cur.fetchone()[0]
+        newest = None
+        if has_strava:
+            cur.execute("SELECT max(loaded_at) FROM strava_export_activities")
+            newest = cur.fetchone()[0]
+        # Look again at each activity after a new Strava export is loaded, and when its Garmin title changes.
+        cur.execute("""SELECT source_id, endurain_id, name, endurain_name FROM activities
+                       WHERE source=%s AND endurain_status='ok' AND endurain_id IS NOT NULL
+                         AND (endurain_checked_at IS NULL OR endurain_checked_at < %s
+                              OR (strava_id IS NULL AND endurain_name IS DISTINCT FROM name))
+                       ORDER BY start_time LIMIT 400""", (SRC, newest or dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)))
         done = 0
-        for sid, eids, name in cur.fetchall():
-            ok = True
+        for sid, eids, gname, pushed in cur.fetchall():
+            ok, code, strava_id, target = True, 200, None, gname
             for eid in eids.split(","):
                 code, hdr, out = _endurain("GET", f"/api/v1/activities/{eid}")
                 if code == 404:
@@ -590,27 +602,38 @@ data:
                     ok = False
                     break
                 a = json.loads(out)
-                if a.get("parent_activity_id") or a.get("name") == name:   # a multisport leg keeps its own name
+                if a.get("parent_activity_id"):   # a multisport leg keeps its own name
+                    continue
+                for src in a.get("sources") or []:
+                    if src.get("kind") == "strava" and str(src.get("external_id") or "").isdigit():
+                        strava_id = int(src["external_id"])
+                if strava_id and has_strava:
+                    cur.execute("SELECT name FROM strava_export_activities WHERE strava_id=%s", (strava_id,))
+                    row = cur.fetchone()
+                    if row and row[0]:
+                        target = row[0]
+                if not target or target == pushed or a.get("name") == target:
                     continue
                 etag = hdr.get("ETag") or hdr.get("etag") or f'"{a.get("version")}"'
-                code, _h, out = _endurain("PATCH", f"/api/v1/activities/{eid}", json.dumps({"name": name[:250]}).encode(),
+                code, _h, out = _endurain("PATCH", f"/api/v1/activities/{eid}", json.dumps({"name": target[:250]}).encode(),
                                           {"Content-Type": "application/json", "If-Match": etag})
                 if code != 200:
                     log(f"endurain: rename of {sid} answered HTTP {code}: {out[:150].decode(errors='replace')}")
                     ok = False
                     break
+                done += 1
                 time.sleep(0.6)
             if not ok:
                 if code == 429:
                     log("endurain: asked to slow down (429) on renames; rest next run")
                     break
                 continue
-            cur.execute("UPDATE activities SET endurain_name=%s WHERE source=%s AND source_id=%s", (name, SRC, sid))
+            cur.execute("""UPDATE activities SET endurain_name=%s, strava_id=%s, endurain_checked_at=now()
+                           WHERE source=%s AND source_id=%s""", (target, strava_id, SRC, sid))
             cur.connection.commit()
-            done += 1
-            time.sleep(0.6)
+            time.sleep(0.3)
         if done:
-            log(f"endurain: {done} Garmin activities given their Garmin title")
+            log(f"endurain: {done} activities renamed (Strava title where there is one, else the Garmin title)")
 
 
     APP_SRC = "endurain_app"   # workouts that reached Endurain some other way: its phone app (Apple Health), manual uploads

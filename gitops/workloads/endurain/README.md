@@ -42,9 +42,11 @@ the fitness database: `activities.endurain_status` (`ok`/`failed`),
 `endurain_id`, `endurain_error`. Endurain recognises a file it already has, so
 a repeat is harmless. To send a file again: set its `endurain_status` to NULL.
 
-After an upload it also sets the activity's name in Endurain to its Garmin
-Connect title (the file carries none); pushed once, and again only if the
-title changes in Garmin (`activities.endurain_name` = last title pushed).
+After an upload it also titles the activity in Endurain (the file carries no
+title): the Strava title where Endurain has merged the same effort from the
+Strava export (looked up in `strava_export_activities`), otherwise the Garmin
+Connect title. Pushed once, and again only if the source title changes
+(`activities.endurain_name` = last title pushed, `strava_id` = the match).
 
 It authenticates with an Endurain API key (scopes `activities:upload`,
 `activities:read`, `activities:write`) in the out-of-band Secret `endurain-api`, key `API_KEY`, in

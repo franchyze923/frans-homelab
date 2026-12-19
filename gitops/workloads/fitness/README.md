@@ -59,6 +59,13 @@ ZIP is in `strava-export/` on the NAS). If Endurain later merges such
 a workout with the Garmin recording of the same effort, the phone copy is
 dropped here and Garmin's kept.
 
+## Strava export
+
+`strava_export_activities` holds `activities.csv` from a Strava account export
+(one row per Strava activity: title, description, type, every column in
+`raw`). Loaded by hand on 2026-12-18 from the ZIP archived in `strava-export/`
+on the NAS; reload after a newer export to refresh titles.
+
 ## Viewers (`viewers.yaml`)
 
 - pgweb — https://pgweb.franpolignano.com — browse tables, run SQL, export
