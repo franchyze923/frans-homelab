@@ -70,7 +70,6 @@ backups (anything too big or recreatable to keep on Ceph).
 
 - **NFS export:** `/mnt/user/FranData` (rw, `all_squash`, anonuid=99/anongid=100).
   Cluster mounts subfolders of it:
-  - `FranData/immich` — Immich originals (library)
   - `FranData/immich-encoded-video` — Immich transcodes (moved off Ceph)
   - `FranData/FranHomeMedia`, `FranData/FamilyHomeMedia` — Immich external libraries (read-only)
   - `FranData/FranMedia` — Plex / Jellyfin media

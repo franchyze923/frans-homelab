@@ -15,7 +15,6 @@ Self-hosted photo/video backup (Immich **v3.4.3**), deployed fresh in-cluster.
 - **NFS** (static PVs, `Retain` — survive a PVC/cluster rebuild):
   | PVC | mount | contents |
   |---|---|---|
-  | `immich-library` (RWX) | `/data/library` | **original** uploaded photos/videos (`FranData/immich`) |
   | `immich-encoded-video` (RWX) | `/data/encoded-video` | transcoded videos (moved off Ceph — they were huge ×3-replicated) |
   | `immich-ext-franhomemedia` (ROX) | `/mnt/external/FranHomeMedia` | existing photos, indexed in place (read-only) |
   | `immich-ext-familyhomemedia` (ROX) | `/mnt/external/FamilyHomeMedia` | family photos, indexed in place (read-only) |
@@ -118,9 +117,12 @@ kubectl -n argocd patch application immich --type merge -p '{"operation":{"sync"
   header of `db-backup.yaml` (scale `immich-server` to 0, load the dump into a
   fresh `immich-postgres`, scale back up).
 - **Library** (the actual photos/videos): not backed up separately here --
-  they live on the Unraid NFS share (`FranData/immich`) with `Retain` reclaim
-  policy, so they survive a PVC/cluster rebuild by design; back them up at the
-  NAS level (e.g. Unraid's own snapshot/backup jobs).
+  every asset is an external-library asset living in `FranData/FranHomeMedia`
+  / `FranData/FamilyHomeMedia` on Unraid, indexed in place (read-only). Back
+  those up at the NAS level. There is no dedicated upload volume: the old
+  `immich-library` PV (`FranData/immich`) was removed 2026-12-20 because it
+  never held anything. Direct uploads, if any, land in `/data/upload` on the
+  `immich-data` block volume.
 - Unlike jellyfin/plex/radarr/etc., there is **no init-container auto-restore**
   wired up for `immich-postgres` (those apps restore a config tarball from NFS
   automatically when their PVC comes up empty). Recovering the DB after a real

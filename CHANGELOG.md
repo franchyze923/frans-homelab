@@ -4,6 +4,19 @@ All notable changes to the homelab are recorded here — both **cluster**
 (provisioning, nodes, storage) and **GitOps** (apps). Newest first. Going
 forward, every change gets an entry here.
 
+## 2026-12-20
+
+### Removed the unused Immich library PV (`FranData/immich`)
+Dropped the static NFS PV/PVC `immich-library` and its `/data/library` mount
+on `immich-server`. It was provisioned in June as the home for uploaded
+originals, but the share only ever held Immich's `.immich` marker file: all
+129k assets are external-library assets indexed in place from
+`FranData/FranHomeMedia` and `FranData/FamilyHomeMedia`, and nothing has been
+uploaded directly. Having an empty `immich` folder on the NAS was just
+confusing. The PV had `Retain`, so nothing on Unraid was touched; the empty
+`/mnt/user/FranData/immich` folder can be deleted by hand. Any future direct
+upload lands in `/data/upload` on the `immich-data-lh` Longhorn volume.
+
 ## 2026-12-18
 
 ### Fitness database: Endurain feed, phone workouts, weight

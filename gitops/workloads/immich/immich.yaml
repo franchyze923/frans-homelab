@@ -5,9 +5,13 @@ metadata:
 ---
 # ---------------------------------------------------------------------------
 # Storage
-#   - Ceph RBD: postgres data, ML model cache, and the immich /data root
-#     (thumbnails, encoded-video, profile, upload staging) -- fast, small.
-#   - NFS (dynamic): the original photos/videos at /data/library -- the bulk.
+#   - Block (RWO): postgres data, ML model cache, and the immich /data root
+#     (thumbnails, profile, upload staging) -- fast, small.
+#   - NFS (static, Retain): transcodes at /data/encoded-video, plus the two
+#     read-only external libraries under /mnt/external. There is no separate
+#     NFS "library" volume: every asset is an external-library asset indexed
+#     in place, and nothing has ever been uploaded directly, so the old
+#     FranData/immich share was removed (2026-12-20).
 # ---------------------------------------------------------------------------
 # On Longhorn since 2026-12-17 (migrated from Rook-Ceph; `-lh` suffix dates from then).
 apiVersion: v1
@@ -48,40 +52,6 @@ spec:
   resources:
     requests:
       storage: 300Gi
----
-# Original photos/videos on Unraid NFS at /mnt/user/FranData/immich (static PV,
-# Retain -- photos survive a PVC delete). Matches the other media shares.
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: immich-library-pv
-spec:
-  capacity:
-    storage: 1Ti
-  accessModes: [ReadWriteMany]
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: ""
-  mountOptions:
-    - hard
-    - noresvport
-    - timeo=600
-    - retrans=5
-  nfs:
-    server: 192.168.40.116
-    path: /mnt/user/FranData/immich
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: immich-library
-  namespace: immich
-spec:
-  accessModes: [ReadWriteMany]
-  storageClassName: ""
-  volumeName: immich-library-pv
-  resources:
-    requests:
-      storage: 1Ti
 ---
 # External library (read-only): existing photos on Unraid, indexed in place.
 # Mounted at /mnt/external/FranHomeMedia; add libraries in Immich pointing at
@@ -386,7 +356,7 @@ spec:
       targetPort: 3003
 ---
 # ---------------------------------------------------------------------------
-# Immich server (API + web). Mounts Ceph at /data, NFS originals at /data/library.
+# Immich server (API + web). Mounts block storage at /data, NFS for transcodes + externals.
 # ---------------------------------------------------------------------------
 apiVersion: apps/v1
 kind: Deployment
@@ -468,9 +438,6 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
-            # Originals on NFS, nested under the Ceph /data mount.
-            - name: library
-              mountPath: /data/library
             # Transcoded videos on NFS (kept off Ceph).
             - name: encoded-video
               mountPath: /data/encoded-video
@@ -506,9 +473,6 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: immich-data-lh
-        - name: library
-          persistentVolumeClaim:
-            claimName: immich-library
         - name: encoded-video
           persistentVolumeClaim:
             claimName: immich-encoded-video
