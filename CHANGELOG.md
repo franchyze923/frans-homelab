@@ -17,6 +17,16 @@ confusing. The PV had `Retain`, so nothing on Unraid was touched; the empty
 `/mnt/user/FranData/immich` folder can be deleted by hand. Any future direct
 upload lands in `/data/upload` on the `immich-data-lh` Longhorn volume.
 
+Gotcha hit on rollout: Immich records which storage folders it has verified
+(`mountChecks` in system metadata) and refuses to start if a previously
+verified folder loses its `.immich` marker, treating it as an unmounted
+volume. After the NFS mount went away, `/data/library` was just an empty
+directory on the Longhorn volume and `immich-server` crash-looped with
+`Failed to read (/data/library/.immich)`. Fixed by writing the marker by hand
+(`printf "$(date +%s%3N)" > /data/library/.immich` inside the pod); it lives
+on the persistent volume so this is a one-time fix. A from-scratch install
+is unaffected (Immich creates markers itself when the check flag is unset).
+
 ## 2026-12-18
 
 ### Fitness database: Endurain feed, phone workouts, weight
