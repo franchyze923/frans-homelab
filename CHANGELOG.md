@@ -17,6 +17,14 @@ confusing. The PV had `Retain`, so nothing on Unraid was touched; the empty
 `/mnt/user/FranData/immich` folder can be deleted by hand. Any future direct
 upload lands in `/data/upload` on the `immich-data-lh` Longhorn volume.
 
+### Disabled Immich's in-app database backup
+`library-bootstrap.yaml` now also sets `backup.database.enabled=false` via the
+system-config API on every sync. The in-app 2am dump wrote ~500 MB/night to
+`/data/backups` on the `immich-data-lh` Longhorn volume (14 kept, 8 GB) and
+duplicated the repo's own `immich-db-backup` CronJob, which `pg_dumpall`s to
+the NAS at 3am. The NAS copy is the one that survives losing the volume, so
+the in-app one was redundant.
+
 Gotcha hit on rollout: Immich records which storage folders it has verified
 (`mountChecks` in system metadata) and refuses to start if a previously
 verified folder loses its `.immich` marker, treating it as an unmounted

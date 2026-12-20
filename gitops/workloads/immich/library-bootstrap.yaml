@@ -136,6 +136,27 @@ spec:
                 fi
               fi
 
+              # 3b. Disable Immich's built-in nightly database backup. The
+              #     immich-db-backup CronJob already pg_dumpalls to the NAS at
+              #     3am (off-cluster, the one that matters); the in-app dump only
+              #     landed on the same Longhorn volume as the rest of /data and
+              #     was ~8 GB of redundant copies. Declarative, like the job map.
+              echo "reconciling backup settings..."
+              cfg=$(curl -s "$API/system-config" -H "Authorization: Bearer $TOKEN")
+              if [ "$(printf '%s' "$cfg" | jq -r '.backup.database.enabled' 2>/dev/null)" = "false" ]; then
+                echo "  in-app database backup already disabled."
+              elif [ "$(printf '%s' "$cfg" | jq -r 'type' 2>/dev/null)" != "object" ]; then
+                echo "  WARN: could not fetch system-config; skipping backup settings."
+              else
+                newcfg=$(printf '%s' "$cfg" | jq '.backup.database.enabled = false')
+                bc=$(curl -s -o /tmp/cfg.json -w '%{http_code}' -X PUT "$API/system-config" \
+                  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "$newcfg")
+                case "$bc" in
+                  2*) echo "  in-app database backup disabled." ;;
+                  *)  echo "  WARN: system-config update HTTP $bc: $(head -c 200 /tmp/cfg.json)" ;;
+                esac
+              fi
+
               # Snapshot existing libraries once.
               LIBS=$(curl -sf "$API/libraries" -H "Authorization: Bearer $TOKEN")
               if [ -z "$LIBS" ]; then echo "ERROR: could not list libraries"; exit 1; fi
