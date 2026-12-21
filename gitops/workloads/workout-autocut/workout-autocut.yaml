@@ -111,7 +111,7 @@ spec:
             fsGroup: 100
           containers:
             - name: autocut
-              image: docker.io/franchyze923/workout-autocut:20261221.2   # the tag build.sh printed
+              image: docker.io/franchyze923/workout-autocut:20261221.3   # the tag build.sh printed
               imagePullPolicy: IfNotPresent
               args: ["batch", "/homemedia/Frans_Videos", "--since", "2026-12-18"]
               envFrom:
