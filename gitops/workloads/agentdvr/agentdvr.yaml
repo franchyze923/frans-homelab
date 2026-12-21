@@ -42,8 +42,9 @@ spec:
     spec:
       containers:
         - name: agentdvr
-          # Trial: floating tag is fine; pin before keeping it.
-          image: docker.io/doitandbegood/agentdvr:latest
+          # Community multi-arch build of Agent DVR (the ispyconnect-published
+          # image is not on Docker Hub). Pinned to the Agent DVR version.
+          image: docker.io/mekayelanik/ispyagentdvr:8.4.3.0
           ports:
             - containerPort: 8090
               name: http

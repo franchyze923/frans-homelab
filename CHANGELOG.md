@@ -7,14 +7,14 @@ forward, every change gets an entry here.
 ## 2026-12-20
 
 ### New trial: Agent DVR (`agentdvr.franpolignano.com`)
-Agent DVR (iSpy, `doitandbegood/agentdvr:latest`) deployed alongside Frigate to
+Agent DVR (iSpy, `mekayelanik/ispyagentdvr:8.4.3.0`) deployed alongside Frigate to
 try a traditional NVR. `gitops/apps/agentdvr.yaml` + `gitops/workloads/agentdvr/`:
 namespace, 50 Gi Longhorn PVC (`agentdvr-data`, config + recordings as
 subPaths), Deployment (Recreate, CPU only, 4 CPU / 3 Gi limits), Service,
 HTTPRoute on `main-gateway`, homepage tile. Cameras are added in the UI from
 Frigate's go2rtc restream, so the `frigate` Service now also exposes port
 **8554** (RTSP, in-cluster, no auth) and the Reolinks keep serving one
-connection each. Not pinned, no backup: it is a trial.
+connection each. No backup: it is a trial.
 
 ### Removed the unused Immich library PV (`FranData/immich`)
 Dropped the static NFS PV/PVC `immich-library` and its `/data/library` mount

@@ -8,7 +8,7 @@ with Frigate's detect-then-record model. Single pod, one Longhorn volume.
 - **Storage:** `agentdvr-data` PVC (longhorn, RWO, 50 Gi): config under
   `config/`, recordings under `media/`. Set a recording retention / max size
   in Agent DVR so the trial can't fill the volume.
-- **Image:** `doitandbegood/agentdvr:latest` (floating; pin before keeping it).
+- **Image:** `mekayelanik/ispyagentdvr:8.4.3.0` (community multi-arch build; pinned).
 - **No GPU.** Decoding is CPU ffmpeg; limits are 4 CPU / 3 Gi.
 
 ## Adding the cameras
