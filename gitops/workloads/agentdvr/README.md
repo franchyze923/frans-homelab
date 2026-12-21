@@ -4,7 +4,11 @@ Trial deployment of [Agent DVR](https://www.ispyconnect.com/) (iSpy) alongside
 Frigate, to compare a traditional NVR (timeline, schedules, PTZ, optional AI)
 with Frigate's detect-then-record model. Single pod, one Longhorn volume.
 
-- **URL:** https://agentdvr.franpolignano.com (Pi-hole wildcard → gateway)
+- **URL:** http://192.168.40.201:8090 (shared "platform" LB IP, like the arr
+  apps). **Deliberately no hostname / HTTPRoute:** Agent DVR treats a request
+  whose Host header is a hostname as *remote access*, a paid feature, and
+  shows a subscription page instead of the UI. Opened by a private IP it is
+  free. So bookmark the IP.
 - **Storage:** `agentdvr-data` PVC (longhorn, RWO, 50 Gi): config under
   `config/`, recordings under `media/`. Set a recording retention / max size
   in Agent DVR so the trial can't fill the volume.
@@ -27,12 +31,11 @@ Use the sub stream as the camera source and set the main stream as the
 "record from" source in the camera's recording settings, or just use the sub
 streams for everything while trying it out.
 
-## Live view behind the gateway
+## Live view
 
-Agent DVR prefers WebRTC for live view, which needs UDP ports that the HTTP
-gateway does not carry. If live video is black, go to *Server settings →
-Video* and turn WebRTC off; it falls back to MJPEG over HTTP, which works
-through the HTTPRoute.
+Agent DVR prefers WebRTC for live view, which wants UDP ports (3478, 50000+)
+that the LB Service does not publish. If live video is black, go to *Server
+settings → Video* and turn WebRTC off; it falls back to MJPEG over HTTP.
 
 ## Removing the trial
 

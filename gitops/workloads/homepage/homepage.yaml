@@ -283,10 +283,11 @@ data:
               type: frigate
               url: http://frigate.frigate:5000
         - Agent DVR:
-            href: https://agentdvr.franpolignano.com
+            # IP on purpose: a hostname triggers Agent DVR's paid "remote access" page.
+            href: http://192.168.40.201:8090
             icon: mdi-cctv
             description: Cameras (trial)
-            siteMonitor: https://agentdvr.franpolignano.com
+            siteMonitor: http://agentdvr-lb.agentdvr:8090
         - RustFS:
             href: https://rustfs.franpolignano.com/rustfs/console/
             icon: mdi-bucket
