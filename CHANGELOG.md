@@ -4,6 +4,29 @@ All notable changes to the homelab are recorded here — both **cluster**
 (provisioning, nodes, storage) and **GitOps** (apps). Newest first. Going
 forward, every change gets an entry here.
 
+## 2026-12-21
+
+### Immich: v4.0.0 -> v4.0.1
+Server + ML (`-cuda`) bumped to `v4.0.1` (bug-fix release, mostly image
+processing; plugin version upgrade fixed). Its one breaking note, VectorChord
+minimum 0.4, is already met (`vchord` 1.5.0 on the pg19 image), so no database
+image change. Fresh DB dump taken first (`immich-db-backup-20261221T193228`).
+
+### Frigate restarted: detection was stuck
+`kubectl rollout restart deploy/frigate` at 11:38 EST. The ONNX detector hung
+three times after the GPU node's unclean reboot on 12-20 (20:46, 21:50, 07:49
+EST); the watchdog restarted it each time, but after the third the camera
+processor never resumed (`process_fps` 0.1, `detection_fps` 0), so no alerts
+were created after 07:39 and recording segments were being discarded from
+cache. No manifest change. Cause of the detector hangs not found (no Xid/NVRM
+errors, no OOM, no thermal slowdown).
+
+### GPU exporters restarted: no GPU after the node reboot
+`nvidia-gpu-exporter` and `nvidia-gpu-process-exporter` had been running since
+the 12-20 reboot without their GPU slice injected (no `NVIDIA_VISIBLE_DEVICES`,
+no `nvidia-smi` in the container), so every scrape failed and Prometheus had no
+GPU metrics. `kubectl rollout restart` of both fixed it. No manifest change.
+
 ## 2026-12-20
 
 ### Tried and removed: Agent DVR
