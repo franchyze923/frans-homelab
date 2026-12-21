@@ -1,0 +1,154 @@
+# workout-autocut on the cluster. Drop this folder into frans-homelab/gitops/workloads/workout-autocut/
+# and k8s/argocd-application.yaml into gitops/apps/ when switching over from the Mac.
+#
+# Every 5 minutes a Job sweeps Frans_Videos/*/Workouts/Raw Footage on the NAS (NFS, same share the
+# Mac uses), edits anything new, writes the clip next to the originals in Edited Clips and tells Plex.
+# State (batch_done.json, logs, per-video review sheets) lives on a Longhorn volume; recordings are
+# staged on the node's local disk while they are worked on.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: workout-autocut
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: workout-autocut-homemedia-pv
+spec:
+  capacity:
+    storage: 10Ti
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  mountOptions:
+    - hard
+    - noresvport
+    - timeo=600
+    - retrans=5
+  nfs:
+    server: 192.168.40.116
+    path: /mnt/user/FranData/FranHomeMedia
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: workout-autocut-homemedia
+  namespace: workout-autocut
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: workout-autocut-homemedia-pv
+  resources:
+    requests:
+      storage: 10Ti
+---
+# What the tool remembers between runs (which recordings are done, logs, review sheets, title PNGs).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: workout-autocut-work
+  namespace: workout-autocut
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: workout-autocut
+  namespace: workout-autocut
+data:
+  TZ: America/New_York
+  # Exercise names come from LM Studio on the Mac mini (its server is bound to the LAN for Open WebUI).
+  AUTOCUT_AI_URL: http://192.168.40.174:1234/v1
+  AUTOCUT_AI_MODEL: ""
+  # Plex, inside the cluster; the share is mounted at /homemedia in both pods, so paths map 1:1.
+  AUTOCUT_PLEX_URL: http://plex.plex.svc.cluster.local:32400
+  AUTOCUT_PLEX_MAP: /homemedia=/homemedia
+  # Decode/encode path: "" = detect (cuda when the pod sees an NVIDIA card, else CPU/libx264).
+  AUTOCUT_HW: ""
+  AUTOCUT_WORK: /work
+---
+# Plex token: create it once, outside git:
+#   kubectl -n workout-autocut create secret generic workout-autocut --from-literal=AUTOCUT_PLEX_TOKEN=<token>
+# (the Mac keeps the same token in work/plex_token.txt). Without it clips still land, Plex just
+# finds them at its next scheduled scan.
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: workout-autocut
+  namespace: workout-autocut
+spec:
+  schedule: "*/5 * * * *"
+  timeZone: America/New_York
+  concurrencyPolicy: Forbid          # one sweep at a time, like the lock file on the Mac
+  startingDeadlineSeconds: 240
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 10800   # a day with several long 4K recordings can take a while on the P4
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: workout-autocut
+        spec:
+          restartPolicy: Never
+          nodeSelector:
+            gpu: "true"              # the Tesla P4 box: NVDEC/NVENC; drop this to run on CPU anywhere
+          securityContext:
+            runAsUser: 1000          # same uid Plex writes the share with
+            runAsGroup: 100
+            fsGroup: 100
+          containers:
+            - name: autocut
+              image: docker.io/franchyze923/workout-autocut:20261221   # the tag build.sh printed
+              imagePullPolicy: IfNotPresent
+              args: ["batch", "/homemedia/Frans_Videos", "--since", "2026-12-18"]
+              envFrom:
+                - configMapRef:
+                    name: workout-autocut
+                - secretRef:
+                    name: workout-autocut
+                    optional: true
+              env:
+                # The node's default runtime hands the card to any container that asks for it this way,
+                # without taking one of the time-sliced nvidia.com/gpu slots (all six are spoken for).
+                # To reserve a slot properly instead, add  limits: nvidia.com/gpu: 1  and free one up.
+                - name: NVIDIA_VISIBLE_DEVICES
+                  value: all
+                - name: NVIDIA_DRIVER_CAPABILITIES
+                  value: all
+              resources:
+                requests:            # the GPU node is nearly fully requested already; ask for little, use what is idle
+                  cpu: 500m
+                  memory: 1Gi
+                limits:
+                  cpu: "12"
+                  memory: 8Gi
+              volumeMounts:
+                - name: homemedia
+                  mountPath: /homemedia
+                - name: work
+                  mountPath: /work
+                - name: staging
+                  mountPath: /work/staging
+          volumes:
+            - name: homemedia
+              persistentVolumeClaim:
+                claimName: workout-autocut-homemedia
+            - name: work
+              persistentVolumeClaim:
+                claimName: workout-autocut-work
+            - name: staging              # recordings being worked on: node-local disk, gone after the job
+              emptyDir:
+                sizeLimit: 30Gi

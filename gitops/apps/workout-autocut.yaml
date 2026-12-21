@@ -1,0 +1,23 @@
+# For frans-homelab/gitops/apps/workout-autocut.yaml (the app-of-apps picks it up).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: workout-autocut
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/franchyze923/frans-homelab.git
+    targetRevision: main
+    path: gitops/workloads/workout-autocut
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: workout-autocut
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
