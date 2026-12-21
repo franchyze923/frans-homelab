@@ -6,19 +6,17 @@ forward, every change gets an entry here.
 
 ## 2026-12-20
 
-### New trial: Agent DVR (`http://192.168.40.201:8090`)
-Agent DVR (iSpy, `mekayelanik/ispyagentdvr:8.4.3.0`) deployed alongside Frigate to
-try a traditional NVR. `gitops/apps/agentdvr.yaml` + `gitops/workloads/agentdvr/`:
-namespace, 50 Gi Longhorn PVC (`agentdvr-data`, config + recordings as
-subPaths), Deployment (Recreate, CPU only, 4 CPU / 3 Gi limits), Service,
-`agentdvr-lb` LoadBalancer on the shared `192.168.40.201` at port **8090**,
-homepage tile. No hostname on purpose: Agent DVR treats a request whose Host
-is a hostname as paid "remote access" and shows a subscription page; opened
-by a private IP it is free (first tried `agentdvr.franpolignano.com` via an
-HTTPRoute and hit exactly that). Cameras are added in the UI from
-Frigate's go2rtc restream, so the `frigate` Service now also exposes port
-**8554** (RTSP, in-cluster, no auth) and the Reolinks keep serving one
-connection each. No backup: it is a trial.
+### Tried and removed: Agent DVR
+Deployed Agent DVR (iSpy, `mekayelanik/ispyagentdvr:8.4.3.0`) alongside
+Frigate for a few hours as a simple traditional NVR, then removed it the same
+day. Agent DVR gates "remote access" behind a subscription and decides what
+is remote from the client address it sees; behind the gateway it saw a
+cluster-internal IP and showed a subscription page, and behind a LoadBalancer
+on `192.168.40.201:8090` the page loaded but the UI sat on "Connecting". Not
+worth fighting for a trial. Everything was reverted: Argo app, workload,
+homepage tile, and the temporary `rtsp` 8554 port on the `frigate` Service.
+Frigate was never touched otherwise. If an NVR trial comes up again, pick
+one without a local/remote licence check (Viseron, MotionEye, Kerberos.io).
 
 ### Removed the unused Immich library PV (`FranData/immich`)
 Dropped the static NFS PV/PVC `immich-library` and its `/data/library` mount
