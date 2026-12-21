@@ -22,69 +22,78 @@ spec:
   resources:
     requests:
       storage: 30Gi
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: ollama
-  namespace: open-webui
-spec:
-  replicas: 1
-  # Recreate, not RollingUpdate: single replica on an RWO Ceph volume (and, for
-  # ollama, the single GPU). A rolling update starts the new pod before the old
-  # one stops, and if it lands on another node it deadlocks on Multi-Attach.
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: ollama
-  template:
-    metadata:
-      labels:
-        app: ollama
-    spec:
-      # Pin to the GPU node (Tesla P4) so inference runs on the GPU.
-      nodeSelector:
-        gpu: "true"
-      containers:
-        - name: ollama
-          image: ollama/ollama:latest
-          ports:
-            - containerPort: 11434
-          volumeMounts:
-            # Ollama stores pulled models under /root/.ollama.
-            - name: models
-              mountPath: /root/.ollama
-          resources:
-            requests:
-              memory: "2Gi"
-              cpu: "500m"
-            limits:
-              memory: "8Gi"
-              # Modest CPU now that the GPU does the heavy lifting.
-              cpu: "4"
-              # Request the GPU. The model runs in the P4's 8GB VRAM
-              # (a 7B Q4 model ~5GB fits; mind Frigate also uses ~330MiB).
-              nvidia.com/gpu: 1
-      volumes:
-        - name: models
-          persistentVolumeClaim:
-            claimName: ollama-models-lh
----
-# Internal service so OpenWebUI can reach Ollama at http://ollama:11434.
-# ClusterIP (no external IP) -- only the frontend needs to talk to it.
-apiVersion: v1
-kind: Service
-metadata:
-  name: ollama
-  namespace: open-webui
-spec:
-  type: ClusterIP
-  selector:
-    app: ollama
-  ports:
-    - port: 11434
-      targetPort: 11434
+# ----------------------------------------------------------------------
+# Ollama: PARKED 2026-12-21. Chat moved to LM Studio on the Mac mini, so the
+# Deployment and Service below are commented out, which frees its GPU slot
+# (now used by workout-autocut). The models volume above is kept, so bringing
+# it back is: uncomment everything down to the OpenWebUI section, restore the
+# OLLAMA_BASE_URL env on the frontend (and drop ENABLE_OLLAMA_API=false), and
+# free a GPU slot again. Open WebUI remembers connection settings in its DB:
+# check Admin Settings > Connections after either change.
+# ----------------------------------------------------------------------
+# ---
+# apiVersion: apps/v1
+# kind: Deployment
+# metadata:
+#   name: ollama
+#   namespace: open-webui
+# spec:
+#   replicas: 1
+#   # Recreate, not RollingUpdate: single replica on an RWO Ceph volume (and, for
+#   # ollama, the single GPU). A rolling update starts the new pod before the old
+#   # one stops, and if it lands on another node it deadlocks on Multi-Attach.
+#   strategy:
+#     type: Recreate
+#   selector:
+#     matchLabels:
+#       app: ollama
+#   template:
+#     metadata:
+#       labels:
+#         app: ollama
+#     spec:
+#       # Pin to the GPU node (Tesla P4) so inference runs on the GPU.
+#       nodeSelector:
+#         gpu: "true"
+#       containers:
+#         - name: ollama
+#           image: ollama/ollama:latest
+#           ports:
+#             - containerPort: 11434
+#           volumeMounts:
+#             # Ollama stores pulled models under /root/.ollama.
+#             - name: models
+#               mountPath: /root/.ollama
+#           resources:
+#             requests:
+#               memory: "2Gi"
+#               cpu: "500m"
+#             limits:
+#               memory: "8Gi"
+#               # Modest CPU now that the GPU does the heavy lifting.
+#               cpu: "4"
+#               # Request the GPU. The model runs in the P4's 8GB VRAM
+#               # (a 7B Q4 model ~5GB fits; mind Frigate also uses ~330MiB).
+#               nvidia.com/gpu: 1
+#       volumes:
+#         - name: models
+#           persistentVolumeClaim:
+#             claimName: ollama-models-lh
+# ---
+# # Internal service so OpenWebUI can reach Ollama at http://ollama:11434.
+# # ClusterIP (no external IP) -- only the frontend needs to talk to it.
+# apiVersion: v1
+# kind: Service
+# metadata:
+#   name: ollama
+#   namespace: open-webui
+# spec:
+#   type: ClusterIP
+#   selector:
+#     app: ollama
+#   ports:
+#     - port: 11434
+#       targetPort: 11434
 ---
 # ----------------------------------------------------------------------
 # OpenWebUI: the chat web frontend.
@@ -134,9 +143,12 @@ spec:
           ports:
             - containerPort: 8080
           env:
-            # Point the frontend at the in-cluster Ollama service.
-            - name: OLLAMA_BASE_URL
-              value: "http://ollama:11434"
+            # Ollama is parked (see above); the in-cluster service is gone, so do
+            # not probe it. Restore these two lines together with the Deployment.
+            # - name: OLLAMA_BASE_URL
+            #   value: "http://ollama:11434"
+            - name: ENABLE_OLLAMA_API
+              value: "false"
             # Second backend: LM Studio on the M5 Pro Mac Mini (OpenAI-compatible
             # API, outside the cluster). Its models show up in the picker next
             # to the Ollama/Tesla P4 ones. LM Studio ignores the key, but Open

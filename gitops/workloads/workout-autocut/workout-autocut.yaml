@@ -120,14 +120,6 @@ spec:
                 - secretRef:
                     name: workout-autocut
                     optional: true
-              env:
-                # The node's default runtime hands the card to any container that asks for it this way,
-                # without taking one of the time-sliced nvidia.com/gpu slots (all six are spoken for).
-                # To reserve a slot properly instead, add  limits: nvidia.com/gpu: 1  and free one up.
-                - name: NVIDIA_VISIBLE_DEVICES
-                  value: all
-                - name: NVIDIA_DRIVER_CAPABILITIES
-                  value: all
               resources:
                 requests:            # the GPU node is nearly fully requested already; ask for little, use what is idle
                   cpu: 500m
@@ -135,6 +127,10 @@ spec:
                 limits:
                   cpu: "12"
                   memory: 8Gi
+                  # One of the six time-sliced slots on the P4 (the one Ollama held until 2026-12-21).
+                  # Without a free slot the pod would sit Pending; the old way of borrowing the card was
+                  # env NVIDIA_VISIBLE_DEVICES=all + NVIDIA_DRIVER_CAPABILITIES=all and no limit here.
+                  nvidia.com/gpu: 1
               volumeMounts:
                 - name: homemedia
                   mountPath: /homemedia

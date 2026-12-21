@@ -10,4 +10,4 @@ and asks Plex to scan the folder.
 - Image: `franchyze923/workout-autocut:<date>` on Docker Hub, built by that repo's `build.sh`.
 - Secret (not in git): `kubectl -n workout-autocut create secret generic workout-autocut --from-literal=AUTOCUT_PLEX_TOKEN=...`
 - Exercise names come from LM Studio on the Mac mini (192.168.40.174:1234); without it titles are date-only.
-- Uses the P4 through the NVIDIA runtime without taking a time-sliced `nvidia.com/gpu` slot (all six are allocated).
+- Reserves one time-sliced `nvidia.com/gpu` slot on the P4 (the one Ollama held until it was parked on 2026-12-21).
