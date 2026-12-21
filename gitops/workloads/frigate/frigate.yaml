@@ -126,6 +126,12 @@ spec:
       targetPort: 5000
       protocol: TCP
       name: ui
+    # go2rtc restream, in-cluster only (no auth). Used by the agentdvr trial so
+    # the Reolinks serve one connection each.
+    - port: 8554
+      targetPort: 8554
+      protocol: TCP
+      name: rtsp
 ---
 # Web UI via the shared gateway (like prometheus/plex). Routes to the plain
 # HTTP UI on :5000. NOTE: that port is unauthenticated -- see the cutover

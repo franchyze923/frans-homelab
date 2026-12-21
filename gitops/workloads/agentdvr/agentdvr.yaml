@@ -1,0 +1,108 @@
+# Agent DVR (iSpy) -- trial NVR alongside Frigate (2026-12-20). One container,
+# one volume, web UI. Cameras are added in the UI by pasting the go2rtc
+# restream URLs from Frigate (rtsp://frigate.frigate.svc:8554/<stream>), so the
+# Reolinks still serve one connection each. See README.md.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agentdvr
+---
+# Config (XML) + recordings, as two subPaths of one volume. Do NOT mount over
+# /AgentDVR/Media itself: WebServerRoot there holds the web UI's own files.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: agentdvr-data
+  namespace: agentdvr
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agentdvr
+  namespace: agentdvr
+spec:
+  replicas: 1
+  # Recreate: data PVC is ReadWriteOnce.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: agentdvr
+  template:
+    metadata:
+      labels:
+        app: agentdvr
+    spec:
+      containers:
+        - name: agentdvr
+          # Trial: floating tag is fine; pin before keeping it.
+          image: docker.io/doitandbegood/agentdvr:latest
+          ports:
+            - containerPort: 8090
+              name: http
+          env:
+            - name: TZ
+              value: America/New_York
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          volumeMounts:
+            - name: data
+              mountPath: /AgentDVR/Media/XML
+              subPath: config
+            - name: data
+              mountPath: /AgentDVR/Media/WebServerRoot/Media
+              subPath: media
+          resources:
+            # ffmpeg decode of two camera streams on CPU; use the *_sub
+            # streams for live/detect and the main streams only for record.
+            requests:
+              memory: "512Mi"
+              cpu: "500m"
+            limits:
+              memory: "3Gi"
+              cpu: "4"
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: agentdvr-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agentdvr
+  namespace: agentdvr
+spec:
+  type: ClusterIP
+  selector:
+    app: agentdvr
+  ports:
+    - name: http
+      port: 8090
+      targetPort: 8090
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: agentdvr
+  namespace: agentdvr
+spec:
+  parentRefs:
+    - name: main-gateway
+      namespace: gateway-system
+  hostnames:
+    - agentdvr.franpolignano.com
+  rules:
+    - backendRefs:
+        - name: agentdvr
+          port: 8090

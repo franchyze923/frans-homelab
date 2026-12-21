@@ -282,6 +282,11 @@ data:
             widget:
               type: frigate
               url: http://frigate.frigate:5000
+        - Agent DVR:
+            href: https://agentdvr.franpolignano.com
+            icon: mdi-cctv
+            description: Cameras (trial)
+            siteMonitor: https://agentdvr.franpolignano.com
         - RustFS:
             href: https://rustfs.franpolignano.com/rustfs/console/
             icon: mdi-bucket
