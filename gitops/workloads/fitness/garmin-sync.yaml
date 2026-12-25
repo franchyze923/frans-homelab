@@ -586,21 +586,29 @@ data:
                        ALTER TABLE activities ADD COLUMN IF NOT EXISTS strava_id bigint;            -- same effort on Strava
                        ALTER TABLE activities ADD COLUMN IF NOT EXISTS endurain_checked_at timestamptz""")
         cur.connection.commit()
-        cur.execute("SELECT to_regclass('strava_export_activities') IS NOT NULL")
-        has_strava = cur.fetchone()[0]
+        # Strava titles: table strava_activities (kept current by strava-sync through the API) where it exists,
+        # otherwise the account export loaded by hand.
+        cur.execute("SELECT to_regclass('strava_activities') IS NOT NULL, to_regclass('strava_export_activities') IS NOT NULL")
+        has_api, has_export = cur.fetchone()
+        has_strava = has_api or has_export
+        title_sql = ("SELECT name FROM strava_activities WHERE strava_id=%s AND gone_at IS NULL" if has_api else
+                     "SELECT name FROM strava_export_activities WHERE strava_id=%s")
         newest = None
         if has_strava:
-            cur.execute("SELECT max(loaded_at) FROM strava_export_activities")
+            cur.execute("SELECT max(name_changed_at) FROM strava_activities" if has_api else
+                        "SELECT max(loaded_at) FROM strava_export_activities")
             newest = cur.fetchone()[0]
-        # Look again at each activity after a new Strava export is loaded, and when its Garmin title changes.
-        cur.execute("""SELECT source_id, endurain_id, name, endurain_name FROM activities
+        # Look again at each activity after a Strava title changes (or a new export is loaded), and when its
+        # Garmin title changes.
+        cur.execute("""SELECT source_id, endurain_id, name, endurain_name, strava_id FROM activities
                        WHERE source=%s AND endurain_status='ok' AND endurain_id IS NOT NULL
                          AND (endurain_checked_at IS NULL OR endurain_checked_at < %s
                               OR (strava_id IS NULL AND endurain_name IS DISTINCT FROM name))
                        ORDER BY start_time LIMIT 400""", (SRC, newest or dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)))
         done = 0
-        for sid, eids, gname, pushed in cur.fetchall():
-            ok, code, strava_id, target = True, 200, None, gname
+        for sid, eids, gname, pushed, known_strava_id in cur.fetchall():
+            # known_strava_id: the match strava-sync made by start time, for efforts Endurain has no Strava copy of
+            ok, code, strava_id, target = True, 200, known_strava_id, gname
             for eid in eids.split(","):
                 code, hdr, out = _endurain("GET", f"/api/v1/activities/{eid}")
                 if code == 404:
@@ -615,7 +623,7 @@ data:
                     if src.get("kind") == "strava" and str(src.get("external_id") or "").isdigit():
                         strava_id = int(src["external_id"])
                 if strava_id and has_strava:
-                    cur.execute("SELECT name FROM strava_export_activities WHERE strava_id=%s", (strava_id,))
+                    cur.execute(title_sql, (strava_id,))
                     row = cur.fetchone()
                     if row and row[0] and not (gname and STRAVA_AUTO_TITLE.match(row[0])):
                         target = row[0]

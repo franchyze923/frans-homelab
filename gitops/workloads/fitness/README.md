@@ -1,11 +1,14 @@
 # fitness
 
 My own copy of my exercise and health data, in a database I control. Started
-fresh on 2026-12-18; nothing here depends on Strava.
+fresh on 2026-12-18; nothing here depends on Strava (its API is one more
+feed, and stops working whenever the subscription lapses).
 
 - `fitness-db` — Postgres 17 + PostGIS on a 20 Gi Longhorn volume
 - `garmin-sync` — hourly CronJob, Garmin Personal API -> database
   (see the header of `garmin-sync.yaml`)
+- `strava-sync` — hourly CronJob, Strava API -> database
+  (see "Strava API" below and the header of `strava-sync.yaml`)
 - `fitness-db-backup` — nightly `pg_dump` to the NAS, 30 dated files kept
 - NAS: `FranData/FranArchives/fitness/` — `raw/garmin/<year>/<id>.zip` (the
   original activity files, as downloaded) and `db-backups/`
@@ -32,6 +35,46 @@ kubectl -n fitness exec -it deploy/fitness-db -- psql -U fitness -d fitness
 - `garmin-api` — `GARMIN_API_KEY`, the personal key from Garmin Connect >
   Settings > Personal API token. It expires; replace it with
   `kubectl -n fitness create secret generic garmin-api --from-literal=GARMIN_API_KEY='...' --dry-run=client -o yaml | kubectl apply -f -`
+
+- `strava-api` — `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET`,
+  `STRAVA_REFRESH_TOKEN`; values in `cluster/strava-credentials.txt` (the API
+  app at strava.com/settings/api). The job keeps the live token in
+  `sync_state` (`strava_token`).
+
+## Strava API
+
+`strava-sync` (hourly at :37, since 2026-12-25) keeps `strava_activities`: one
+row per Strava activity with its title, description, sport, gear, kudos and
+Strava's own JSON (`summary` from the list, `detail` the full activity
+including laps and splits). `gone_at` marks one deleted on Strava. It lists
+the last 30 days every run and everything once a day, and re-reads the detail
+when the summary changes.
+
+A workout that no Garmin recording covers (Apple Watch, Strava phone app) is
+also stored in `activities` as `source = 'strava'`, with its per-second
+streams in `activity_points` and laps in `activity_laps`. The API gives no
+original file, so the archive holds Strava's JSON instead:
+`raw/strava/<year>/<id>.strava.json.gz`. A Garmin recording of the same effort
+gets `strava_id` set (same start time, within two minutes) and is never
+duplicated; an activity recorded on a Garmin is given 24 hours to arrive from
+Garmin before Strava's copy is stored, and that copy is dropped if the Garmin
+one turns up later.
+
+`source = 'strava'` rows with `endurain_id` set came from the account export
+through Endurain (below) and are left to `garmin-sync`. Activities added from
+the API are not sent to Endurain.
+
+Strava allows 300 read requests per 15 minutes and 3000 a day; the job stops
+at 80 % and continues the next hour.
+
+```sql
+-- every Strava activity with the row that holds its data here
+SELECT s.strava_id, s.start_time_local, s.name, s.gear_name, a.source, a.source_id
+FROM strava_activities s
+LEFT JOIN activities a ON a.strava_id = s.strava_id
+                       OR (a.source = 'strava' AND a.source_id = s.strava_id::text)
+ORDER BY s.start_time DESC;
+```
 
 ## Weight (Withings)
 
@@ -64,7 +107,8 @@ dropped here and Garmin's kept.
 `strava_export_activities` holds `activities.csv` from a Strava account export
 (one row per Strava activity: title, description, type, every column in
 `raw`). Loaded by hand on 2026-12-18 from the ZIP archived in `strava-export/`
-on the NAS; reload after a newer export to refresh titles.
+on the NAS. Titles now come from `strava_activities` (the API); this table is
+only the fallback where that one does not exist.
 
 ## Viewers (`viewers.yaml`)
 
@@ -106,6 +150,7 @@ added beside it without changing the layout.
 | `activities` | activity | sport, times, distance, heart rate..., `summary` (Garmin's own JSON), `fit_session` (totals from the file), `track` (GPS line, SRID 4326), `file_status` / `file_path` |
 | `activity_points` | recorded sample (usually 1 s) | time, lat/lon, altitude, distance, speed, heart rate, cadence, power, temperature; `extra` holds the rest (running dynamics...) |
 | `activity_laps` | lap | start, duration, distance, heart rate, speed; `raw` has every lap field |
+| `strava_activities` | Strava activity | title, description, gear, kudos, `summary` / `detail` (Strava's JSON); see "Strava API" |
 | `health_raw` | day and kind | Garmin's JSON as received; kinds: `daily_summary`, `sleep`, `hrv`, `weight`, `vo2max` |
 | `daily_health` (view) | day | steps, resting HR, calories, stress, body battery, sleep stages and score, HRV, VO2 max |
 | `sync_state` | — | job bookkeeping (cached session token, history cursors) |
@@ -131,6 +176,7 @@ SELECT * FROM daily_health ORDER BY day DESC LIMIT 14;
 ```sh
 kubectl -n fitness create job --from=cronjob/garmin-sync garmin-sync-now   # run now
 kubectl -n fitness logs job/garmin-sync-now
+kubectl -n fitness create job --from=cronjob/strava-sync strava-sync-now   # same for Strava
 ```
 
 Re-load one activity from Garmin: `UPDATE activities SET file_status = NULL,

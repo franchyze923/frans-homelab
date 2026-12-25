@@ -1,0 +1,510 @@
+# Strava -> fitness database, hourly, through the Strava API (read-only).
+# What a run does is described at the top of the script below. Tables and
+# example queries: README.md.
+#
+# Needs the out-of-band Secret strava-api (not in git), keys STRAVA_CLIENT_ID,
+# STRAVA_CLIENT_SECRET and STRAVA_REFRESH_TOKEN (values: cluster/
+# strava-credentials.txt, the API app at strava.com/settings/api). The live
+# token is kept in sync_state (key strava_token); the Secret's refresh token
+# is only the fallback. The API app works only while the Strava subscription
+# is active: without it every call answers 403 "Application Status Inactive".
+#
+# Strava allows 300 read requests per 15 minutes and 3000 a day. The job
+# stops at 80 % of either and carries on the next hour.
+#
+# Run it now:  kubectl -n fitness create job --from=cronjob/strava-sync strava-sync-now
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: strava-sync-script
+  namespace: fitness
+data:
+  strava_sync.py: |
+    """Strava API -> fitness database.
+
+    Each run, in order, stopping early if Strava's rate limit gets close:
+      1. list activities (everything once a day, otherwise the last 30 days) into
+         strava_activities: one row per Strava activity, Strava's own JSON kept
+      2. fetch the full detail (description, gear, laps, splits, calories) of
+         activities that are new or whose summary changed, newest first
+      3. activities that no Garmin recording covers and that are not in
+         `activities` yet (an Apple Watch or Strava-app workout) are added there
+         as source 'strava', and their per-second streams and laps loaded.
+         The API has no original file: what is archived on the NAS is Strava's
+         JSON (detail + streams), raw/strava/<year>/<id>.strava.json.gz
+      4. a Garmin recording of the same effort gets its strava_id set; a copy
+         added in step 3 is dropped if the Garmin recording turns up later
+
+    Rows of `activities` that came from Endurain (endurain_id set: the Strava
+    account export) belong to garmin-sync and are never changed here.
+    Everything is idempotent: re-running never duplicates rows.
+    """
+    import datetime as dt, gzip, json, os, re, time
+    import urllib.request, urllib.error, urllib.parse
+
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    API = "https://www.strava.com/api/v3"
+    CLIENT_ID = os.environ["STRAVA_CLIENT_ID"]
+    CLIENT_SECRET = os.environ["STRAVA_CLIENT_SECRET"]
+    ENV_REFRESH = os.environ["STRAVA_REFRESH_TOKEN"]
+    ARCHIVE = os.environ.get("ARCHIVE_DIR", "/archive/raw")
+    MAX_DETAILS = int(os.environ.get("MAX_DETAILS_PER_RUN", "100"))
+    MAX_STREAMS = int(os.environ.get("MAX_STREAMS_PER_RUN", "30"))
+    FULL_LIST_HOURS = float(os.environ.get("FULL_LIST_HOURS", "24"))
+    # A workout recorded on a Garmin reaches Strava before garmin-sync has it:
+    # wait this long for the Garmin copy before storing Strava's.
+    GARMIN_WAIT_HOURS = float(os.environ.get("GARMIN_WAIT_HOURS", "24"))
+    BUDGET = float(os.environ.get("RATE_LIMIT_SHARE", "0.8"))
+    SRC = "strava"
+    STREAM_KEYS = "time,latlng,distance,altitude,velocity_smooth,heartrate,cadence,watts,temp,moving,grade_smooth"
+
+    SCHEMA = """
+    CREATE TABLE IF NOT EXISTS strava_activities (
+      strava_id bigint PRIMARY KEY,
+      name text, description text, sport text,         -- sport = Strava's sport_type
+      start_time timestamptz, start_time_local timestamp,
+      distance_m double precision, moving_s double precision, elapsed_s double precision,
+      elev_gain_m double precision, device text, gear_id text, gear_name text,
+      kudos integer, private boolean, manual boolean,
+      summary jsonb NOT NULL,            -- the activity as the list call gives it
+      detail jsonb,                      -- the full activity (GET /activities/{id})
+      detail_at timestamptz,             -- NULL = detail wanted
+      name_changed_at timestamptz NOT NULL DEFAULT now(),
+      first_seen timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      gone_at timestamptz);              -- no longer listed by Strava (deleted there)
+    CREATE INDEX IF NOT EXISTS strava_activities_start_idx ON strava_activities (start_time);
+    ALTER TABLE activities ADD COLUMN IF NOT EXISTS strava_id bigint;
+    ALTER TABLE activities ADD COLUMN IF NOT EXISTS endurain_id text;
+    ALTER TABLE activities ADD COLUMN IF NOT EXISTS endurain_checked_at timestamptz;
+    """
+
+    # A Garmin recording covers a Strava activity that starts inside it (a
+    # triathlon is one Garmin activity and several Strava ones).
+    COVERED = """EXISTS (SELECT 1 FROM activities g WHERE g.source = 'garmin'
+                   AND {t} >= g.start_time - interval '120 seconds'
+                   AND {t} <= g.start_time + make_interval(secs => GREATEST(COALESCE(g.elapsed_s, g.duration_s, 0), 120)))"""
+
+
+    class Stop(Exception):
+        """Rate limit close or reached: end the run, carry on next hour."""
+
+
+    def log(*a):
+        print(time.strftime("[%H:%M:%S]"), *a, flush=True)
+
+
+    def get_state(cur, key, default=None):
+        cur.execute("SELECT value FROM sync_state WHERE key = %s", (key,))
+        r = cur.fetchone()
+        return r[0] if r else default
+
+
+    def set_state(cur, key, value):
+        cur.execute("""INSERT INTO sync_state (key, value) VALUES (%s, %s)
+                       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()""",
+                    (key, Jsonb(value)))
+
+
+    # ---------------------------------------------------------------- http
+    _access = [None]
+    _requests = [0]
+    _near_limit = [False]
+
+
+    def _http(url, data=None, headers=None):
+        req = urllib.request.Request(url, data=data, headers=headers or {})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.status, r.headers, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers, e.read()
+
+
+    def _refresh(refresh_token):
+        body = urllib.parse.urlencode({"client_id": CLIENT_ID, "client_secret": CLIENT_SECRET,
+                                       "grant_type": "refresh_token", "refresh_token": refresh_token}).encode()
+        code, _h, out = _http("https://www.strava.com/oauth/token", body)
+        return (json.loads(out) if code == 200 else None), code, out
+
+
+    def access_token(cur):
+        if _access[0]:
+            return _access[0]
+        st = get_state(cur, "strava_token") or {}
+        if st.get("access") and st.get("exp", 0) > time.time() + 600:
+            _access[0] = st["access"]
+            return _access[0]
+        tok = None
+        for rt in dict.fromkeys(x for x in (st.get("refresh"), ENV_REFRESH) if x):
+            tok, code, out = _refresh(rt)
+            if tok:
+                break
+            log(f"token refresh answered HTTP {code}: {out[:200].decode(errors='replace')}")
+        if not tok:
+            raise SystemExit("no working Strava refresh token: authorize the API app again and replace Secret strava-api")
+        # Strava may hand back a new refresh token; the old one then stops working. Keep it at once.
+        set_state(cur, "strava_token", {"access": tok["access_token"], "refresh": tok["refresh_token"],
+                                         "exp": tok["expires_at"]})
+        cur.connection.commit()
+        _access[0] = tok["access_token"]
+        return _access[0]
+
+
+    def api(cur, path):
+        """GET one API path. Returns (status, parsed JSON or None). Raises Stop when out of budget."""
+        if _near_limit[0]:
+            raise Stop("rate limit budget used")
+        code, hdr, out = _http(API + path, headers={"Authorization": "Bearer " + access_token(cur)})
+        _requests[0] += 1
+        try:
+            used = [int(x) for x in (hdr.get("X-ReadRateLimit-Usage") or hdr.get("X-RateLimit-Usage") or "0,0").split(",")]
+            lim = [int(x) for x in (hdr.get("X-ReadRateLimit-Limit") or hdr.get("X-RateLimit-Limit") or "300,3000").split(",")]
+            if used[0] >= lim[0] * BUDGET or used[1] >= lim[1] * BUDGET:
+                _near_limit[0] = True
+                log(f"rate limit: {used[0]}/{lim[0]} this quarter hour, {used[1]}/{lim[1]} today; stopping after this call")
+        except ValueError:
+            pass
+        if code == 429:
+            _near_limit[0] = True
+            raise Stop("Strava answered 429")
+        if code == 401:
+            raise SystemExit(f"Strava answered 401 on {path}: {out[:200].decode(errors='replace')}")
+        if code == 403 and b"Inactive" in out:
+            raise SystemExit("Strava API app is Inactive (subscription lapsed?): " + out[:200].decode(errors="replace"))
+        if code >= 500:
+            raise Stop(f"Strava answered HTTP {code}")
+        return code, (json.loads(out) if code == 200 else None)
+
+
+    # ---------------------------------------------------------------- 1. list
+    def ts(s):
+        return dt.datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
+
+
+    def local_ts(s):   # Strava writes local wall-clock time with a "Z" on the end
+        return dt.datetime.fromisoformat(s.replace("Z", "")).replace(tzinfo=None) if s else None
+
+
+    def list_activities(cur):
+        st = get_state(cur, "strava_list", {"full_at": 0})
+        full = time.time() - st.get("full_at", 0) > FULL_LIST_HOURS * 3600
+        after = "" if full else f"&after={int(time.time() - 30 * 86400)}"
+        seen, new, changed, page = set(), 0, 0, 1
+        while True:
+            code, acts = api(cur, f"/athlete/activities?per_page=200&page={page}{after}")
+            if code != 200:
+                raise Stop(f"activity list answered HTTP {code}")
+            if not acts:
+                break
+            for a in acts:
+                seen.add(a["id"])
+                cur.execute("""
+                  INSERT INTO strava_activities AS s (strava_id, name, sport, start_time, start_time_local, distance_m,
+                    moving_s, elapsed_s, elev_gain_m, gear_id, kudos, private, manual, summary)
+                  VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                  ON CONFLICT (strava_id) DO UPDATE SET
+                    name_changed_at = CASE WHEN s.name IS DISTINCT FROM EXCLUDED.name THEN now() ELSE s.name_changed_at END,
+                    name=EXCLUDED.name, sport=EXCLUDED.sport, start_time=EXCLUDED.start_time,
+                    start_time_local=EXCLUDED.start_time_local, distance_m=EXCLUDED.distance_m,
+                    moving_s=EXCLUDED.moving_s, elapsed_s=EXCLUDED.elapsed_s, elev_gain_m=EXCLUDED.elev_gain_m,
+                    gear_id=EXCLUDED.gear_id, kudos=EXCLUDED.kudos, private=EXCLUDED.private, manual=EXCLUDED.manual,
+                    summary=EXCLUDED.summary, updated_at=now(), gone_at=NULL,
+                    -- look at the detail again, except when only the counters (kudos, comments...) moved
+                    detail_at = CASE WHEN (s.summary - %s::text[]) IS DISTINCT FROM (EXCLUDED.summary - %s::text[])
+                                     THEN NULL ELSE s.detail_at END
+                  WHERE s.summary IS DISTINCT FROM EXCLUDED.summary OR s.gone_at IS NOT NULL
+                  RETURNING (xmax = 0)""",
+                  (a["id"], a.get("name"), a.get("sport_type") or a.get("type"), ts(a.get("start_date")),
+                   local_ts(a.get("start_date_local")), a.get("distance"), a.get("moving_time"), a.get("elapsed_time"),
+                   a.get("total_elevation_gain"), a.get("gear_id"), a.get("kudos_count"), a.get("private"),
+                   a.get("manual"), Jsonb(a), COUNTERS, COUNTERS))
+                r = cur.fetchone()
+                if r:
+                    new += r[0]
+                    changed += not r[0]
+            cur.connection.commit()
+            if len(acts) < 200:
+                break
+            page += 1
+        gone = 0
+        if full:
+            if seen:   # a complete list: what is missing from it was deleted on Strava
+                cur.execute("""UPDATE strava_activities SET gone_at = now()
+                               WHERE gone_at IS NULL AND NOT (strava_id = ANY(%s))""", (list(seen),))
+                gone = cur.rowcount
+            set_state(cur, "strava_list", {"full_at": time.time()})
+            cur.connection.commit()
+        log(f"list ({'everything' if full else 'last 30 days'}): {len(seen)} activities, {new} new, {changed} changed"
+            + (f", {gone} no longer on Strava" if gone else ""))
+
+
+    COUNTERS = ["kudos_count", "comment_count", "athlete_count", "photo_count", "total_photo_count",
+                "achievement_count", "pr_count", "has_kudoed"]
+
+
+    # ---------------------------------------------------------------- 2. detail
+    def fetch_details(cur):
+        # Those not in `activities` yet first, then newest first.
+        cur.execute("""SELECT s.strava_id FROM strava_activities s WHERE s.detail_at IS NULL AND s.gone_at IS NULL
+                       ORDER BY EXISTS (SELECT 1 FROM activities a WHERE a.strava_id = s.strava_id
+                                        OR (a.source = 'strava' AND a.source_id = s.strava_id::text)),
+                                s.start_time DESC NULLS LAST LIMIT %s""", (MAX_DETAILS,))
+        done = 0
+        for (sid,) in cur.fetchall():
+            code, d = api(cur, f"/activities/{sid}?include_all_efforts=false")
+            if code == 404:
+                cur.execute("UPDATE strava_activities SET gone_at = now(), detail_at = now() WHERE strava_id = %s", (sid,))
+            elif code != 200:
+                log(f"  detail of {sid} answered HTTP {code}")
+                continue
+            else:
+                cur.execute("""UPDATE strava_activities SET detail=%s, detail_at=now(), description=%s, device=%s,
+                               gear_name=%s WHERE strava_id=%s""",
+                            (Jsonb(d), d.get("description") or None, d.get("device_name"),
+                             (d.get("gear") or {}).get("name"), sid))
+                done += 1
+            cur.connection.commit()
+        cur.execute("SELECT count(*) FROM strava_activities WHERE detail_at IS NULL AND gone_at IS NULL")
+        log(f"detail: {done} fetched, {cur.fetchone()[0]} still waiting")
+
+
+    # ---------------------------------------------------------------- 3. activities not recorded by Garmin
+    def snake(s):
+        return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", s or "").lower() or None
+
+
+    def link_and_add(cur):
+        # 4a. the Garmin recording of the same effort (same start, to within two minutes)
+        # (endurain_checked_at cleared: garmin-sync then looks at the title again, the Strava one may win)
+        cur.execute("""UPDATE activities g SET strava_id = s.strava_id, endurain_checked_at = NULL FROM strava_activities s
+                       WHERE g.source = 'garmin' AND g.strava_id IS NULL AND s.gone_at IS NULL
+                         AND s.start_time BETWEEN g.start_time - interval '120 seconds' AND g.start_time + interval '120 seconds'
+                         AND NOT EXISTS (SELECT 1 FROM activities x WHERE x.strava_id = s.strava_id)""")
+        linked = cur.rowcount
+        # 4b. a copy made here earlier, now that the Garmin recording has arrived
+        cur.execute(f"""DELETE FROM activities a WHERE a.source = %s AND a.endurain_id IS NULL
+                        AND {COVERED.format(t='a.start_time')} RETURNING source_id""", (SRC,))
+        dropped = [r[0] for r in cur.fetchall()]
+        # 3. add or refresh the ones only Strava has
+        cur.execute(f"""
+          SELECT s.strava_id, s.detail FROM strava_activities s
+          WHERE s.gone_at IS NULL AND s.detail IS NOT NULL AND s.start_time IS NOT NULL
+            AND NOT {COVERED.format(t='s.start_time')}
+            AND NOT EXISTS (SELECT 1 FROM activities a WHERE a.source = %s AND a.source_id = s.strava_id::text
+                            AND a.endurain_id IS NOT NULL)
+            AND NOT (s.start_time > now() - %s * interval '1 hour'
+                     AND (s.device ILIKE '%%garmin%%' OR s.detail ->> 'external_id' ILIKE 'garmin%%'))""",
+          (SRC, GARMIN_WAIT_HOURS))
+        added = 0
+        for sid, d in cur.fetchall():
+            cur.execute("""
+              INSERT INTO activities (source, source_id, name, sport, start_time, start_time_local, duration_s,
+                moving_s, elapsed_s, distance_m, elev_gain_m, avg_hr, max_hr, calories, avg_power, avg_speed_ms,
+                max_speed_ms, device, summary)
+              VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+              ON CONFLICT (source, source_id) DO UPDATE SET name=EXCLUDED.name, sport=EXCLUDED.sport,
+                start_time=EXCLUDED.start_time, start_time_local=EXCLUDED.start_time_local,
+                duration_s=EXCLUDED.duration_s, moving_s=EXCLUDED.moving_s, elapsed_s=EXCLUDED.elapsed_s,
+                distance_m=EXCLUDED.distance_m, elev_gain_m=EXCLUDED.elev_gain_m, avg_hr=EXCLUDED.avg_hr,
+                max_hr=EXCLUDED.max_hr, calories=EXCLUDED.calories, avg_power=EXCLUDED.avg_power,
+                avg_speed_ms=EXCLUDED.avg_speed_ms, max_speed_ms=EXCLUDED.max_speed_ms, device=EXCLUDED.device,
+                summary=EXCLUDED.summary, updated_at=now()
+              WHERE activities.endurain_id IS NULL AND activities.summary IS DISTINCT FROM EXCLUDED.summary
+              RETURNING (xmax = 0)""",
+              (SRC, str(sid), d.get("name"), snake(d.get("sport_type") or d.get("type")), ts(d.get("start_date")),
+               local_ts(d.get("start_date_local")), d.get("moving_time"), d.get("moving_time"), d.get("elapsed_time"),
+               d.get("distance"), d.get("total_elevation_gain"), d.get("average_heartrate"), d.get("max_heartrate"),
+               d.get("calories") or None, d.get("average_watts"), d.get("average_speed"), d.get("max_speed"),
+               d.get("device_name"), Jsonb(d)))
+            r = cur.fetchone()
+            added += bool(r and r[0])
+        cur.connection.commit()
+        if linked or dropped or added:
+            log(f"activities: {added} added from Strava, {linked} Garmin recordings linked to their Strava id"
+                + (f", {len(dropped)} Strava copies dropped for the Garmin recording ({', '.join(dropped[:10])})" if dropped else ""))
+
+
+    def load_streams(cur):
+        cur.execute("""SELECT a.source_id, a.start_time, a.start_time_local, s.detail FROM activities a
+                       JOIN strava_activities s ON s.strava_id::text = a.source_id
+                       WHERE a.source = %s AND a.endurain_id IS NULL
+                         AND (a.file_status IS NULL OR (a.file_status = 'error' AND a.file_attempts < 5))
+                       ORDER BY a.start_time DESC LIMIT %s""", (SRC, MAX_STREAMS))
+        for sid, start, local, detail in cur.fetchall():
+            status, path, err, info = "error", None, None, ""
+            try:
+                code, st = api(cur, f"/activities/{sid}/streams?keys={STREAM_KEYS}&key_by_type=true")
+                if code == 404 or (code == 200 and not (st.get("time") or {}).get("data")):
+                    status, err, st = "nofile", "Strava has no streams for it (entered by hand?)", (st or {})
+                elif code != 200:
+                    err = f"streams HTTP {code}"
+                if code == 200 or status == "nofile":
+                    ddir = os.path.join(ARCHIVE, SRC, str(local.year) if local else "unknown")
+                    os.makedirs(ddir, exist_ok=True)
+                    path = os.path.join(ddir, f"{sid}.strava.json.gz")
+                    with open(path + ".partial", "wb") as f:
+                        f.write(gzip.compress(json.dumps({"activity": detail, "streams": st}).encode()))
+                    os.replace(path + ".partial", path)
+                if code == 200 and status != "nofile":
+                    col = lambda k: (st.get(k) or {}).get("data") or []
+                    t, ll = col("time"), col("latlng")
+                    at = lambda k, i: (col(k)[i] if i < len(col(k)) else None)
+                    rows, coords = [], []
+                    known = {"time", "latlng", "distance", "altitude", "velocity_smooth", "heartrate", "cadence", "watts", "temp"}
+                    for i, sec in enumerate(t):
+                        p = ll[i] if i < len(ll) and ll[i] else (None, None)
+                        if p[0] is not None and p[1] is not None:
+                            coords.append((p[1], p[0]))
+                        extra = {k: at(k, i) for k in st if k not in known and at(k, i) is not None}
+                        temp = at("temp", i)
+                        rows.append((SRC, sid, i, start + dt.timedelta(seconds=sec), p[0], p[1], at("altitude", i),
+                                     at("distance", i), at("velocity_smooth", i), at("heartrate", i), at("cadence", i),
+                                     at("watts", i), temp, Jsonb(extra) if extra else None))
+                    with cur.connection.transaction():
+                        cur.execute("DELETE FROM activity_points WHERE source=%s AND source_id=%s", (SRC, sid))
+                        with cur.copy("""COPY activity_points (source, source_id, seq, ts, lat, lon, altitude_m, distance_m,
+                                         speed_ms, heart_rate, cadence, power, temperature_c, extra) FROM STDIN""") as cp:
+                            for r in rows:
+                                cp.write_row(r)
+                        cur.execute("DELETE FROM activity_laps WHERE source=%s AND source_id=%s", (SRC, sid))
+                        for n, lap in enumerate((detail or {}).get("laps") or []):
+                            cur.execute("""INSERT INTO activity_laps (source, source_id, lap, start_time, duration_s,
+                                           distance_m, avg_hr, max_hr, avg_speed_ms, elev_gain_m, raw)
+                                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                                        (SRC, sid, n, ts(lap.get("start_date")), lap.get("elapsed_time"), lap.get("distance"),
+                                         lap.get("average_heartrate"), lap.get("max_heartrate"), lap.get("average_speed"),
+                                         lap.get("total_elevation_gain"), Jsonb(lap)))
+                        wkt = None
+                        if len(coords) >= 2:
+                            wkt = "LINESTRING(" + ",".join(f"{x:.7f} {y:.7f}" for x, y in coords) + ")"
+                        cur.execute("""UPDATE activities SET track = CASE WHEN %s::text IS NULL THEN NULL
+                                       ELSE ST_GeomFromText(%s, 4326) END WHERE source=%s AND source_id=%s""",
+                                    (wkt, wkt, SRC, sid))
+                    status, info = "ok", f"{len(rows)} points, {len(coords)} with GPS"
+            except Stop:
+                raise
+            except OSError as e:   # the NAS archive: try again next run without counting an attempt
+                log(f"  {sid}: archive not writable ({e}); rest next run")
+                cur.connection.rollback()
+                return
+            except Exception as e:
+                cur.connection.rollback()
+                err = f"{type(e).__name__}: {e}"[:300]
+            cur.execute("""UPDATE activities SET file_status=%s, file_path=COALESCE(%s, file_path), file_error=%s,
+                           file_attempts=file_attempts+1, file_synced_at=now() WHERE source=%s AND source_id=%s""",
+                        (status, path, err, SRC, sid))
+            cur.connection.commit()
+            log(f"  streams {start} {sid}: {status} {info} {err or ''}")
+
+
+    def main():
+        with psycopg.connect("") as conn:   # PGHOST/PGUSER/PGPASSWORD/PGDATABASE
+            cur = conn.cursor()
+            cur.execute(SCHEMA)
+            conn.commit()
+            try:
+                list_activities(cur)
+                fetch_details(cur)
+            except Stop as e:
+                conn.rollback()
+                log(f"stopped early: {e}")
+            link_and_add(cur)
+            try:
+                load_streams(cur)
+            except Stop as e:
+                conn.rollback()
+                log(f"stopped early: {e}")
+            cur.execute("""SELECT count(*), count(*) FILTER (WHERE gone_at IS NULL AND detail IS NOT NULL),
+                             (SELECT count(*) FROM activities WHERE source = %s AND endurain_id IS NULL)
+                           FROM strava_activities""", (SRC,))
+            n, d, own = cur.fetchone()
+            log(f"done, {_requests[0]} requests to Strava this run; {n} Strava activities known, {d} with detail, "
+                f"{own} stored from the API as activities")
+
+
+    if __name__ == "__main__":
+        main()
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: strava-sync
+  namespace: fitness
+spec:
+  # Half an hour after garmin-sync, so a Garmin recording is usually here first.
+  schedule: "37 * * * *"
+  timeZone: America/New_York
+  # Forbid: two runs must never refresh the token at the same time.
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 1500
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: sync
+              image: docker.io/library/python:3.13-slim
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -e
+                  pip install --no-cache-dir --quiet --disable-pip-version-check \
+                    "psycopg[binary]==3.3.10"
+                  exec python /scripts/strava_sync.py
+              env:
+                - name: STRAVA_CLIENT_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: strava-api
+                      key: STRAVA_CLIENT_ID
+                - name: STRAVA_CLIENT_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: strava-api
+                      key: STRAVA_CLIENT_SECRET
+                - name: STRAVA_REFRESH_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: strava-api
+                      key: STRAVA_REFRESH_TOKEN
+                - name: PGHOST
+                  value: fitness-db
+                - name: PGDATABASE
+                  value: fitness
+                - name: PGUSER
+                  value: fitness
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: fitness-db
+                      key: POSTGRES_PASSWORD
+                - name: ARCHIVE_DIR
+                  value: /archive/raw
+                - name: TZ
+                  value: America/New_York
+              resources:
+                requests:
+                  memory: "96Mi"
+                  cpu: "50m"
+                limits:
+                  memory: "768Mi"
+              volumeMounts:
+                - name: script
+                  mountPath: /scripts
+                - name: archive
+                  mountPath: /archive
+          volumes:
+            - name: script
+              configMap:
+                name: strava-sync-script
+            - name: archive
+              persistentVolumeClaim:
+                claimName: fitness-archive

@@ -4,6 +4,29 @@ All notable changes to the homelab are recorded here — both **cluster**
 (provisioning, nodes, storage) and **GitOps** (apps). Newest first. Going
 forward, every change gets an entry here.
 
+## 2026-12-25
+
+### Fitness: Strava API sync
+Strava subscription renewed, so the API app (client_id 32172) is active
+again. New hourly CronJob `strava-sync` (`workloads/fitness/strava-sync.yaml`,
+:37, out-of-band Secret `strava-api` built from
+`cluster/strava-credentials.txt`): lists every Strava activity into the new
+table `strava_activities` (title, description, gear, kudos, Strava's JSON),
+and stores workouts no Garmin recording covers (Apple Watch, Strava app) in
+`activities` as `source = 'strava'` with per-second streams and laps; Strava's
+JSON is archived under `raw/strava/<year>/<id>.strava.json.gz` (the API has no
+original file). First runs added the 3 activities the 12-18 export import had
+missed. `garmin-sync` now takes Strava titles for Endurain from
+`strava_activities` instead of the hand-loaded export, and uses the Strava id
+`strava-sync` matched by start time. Activities added this way are not fed to
+Endurain.
+
+### garmin-sync: stale NFS handle again
+`garmin-sync` failed hourly for ~4 h (CreateContainerError, `stale NFS file
+handle` on `fitness-archive-pv`, node `ubuntu-26-desktop-node`), same as
+12-19. Cleared the same way: deleted the stuck Job, dropped caches on the
+node. The durable fix on the NAS is still open.
+
 ## 2026-12-21
 
 ### Immich: v4.0.0 -> v4.0.1
